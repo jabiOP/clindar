@@ -358,7 +358,8 @@ One line per deviation: what changed, and why.
   fake Google, a real terminal (tmux) and a throwaway home folder on Linux; **not with a real Google account, nor on
   macOS**. What changed from the design:
   - "This and following" and "all" move the days a rule names along with the occurrence (`recur.Shift`). A rule that
-    can't follow (e.g. "the last Friday" moved to a Monday) is refused with a message.
+    can't follow is refused with a message: e.g. the second Monday of a month moved to the Tuesday after it, which
+    isn't always the second Tuesday.
   - A series starts on the first day its rule names. How Google treats a start that's off its rule wasn't checked.
   - A refused split drops its new half too (`Event.SplitFrom`), and the calendar is then listed again in full.
   - The daemon reads the account and its login each round, and `daemon uninstall` stops it.
