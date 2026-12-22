@@ -640,8 +640,7 @@ func (f form) view(width int, mouse bool) modal {
 		case isPicker:
 			value = p.inline()
 		default:
-			in.Width = max(width-16, 20)
-			value = in.View()
+			value = inputView(in, max(width-16, 20))
 		}
 		md.field(label+"  "+value, i)
 		if msg := f.errs[i]; msg != "" {
@@ -687,6 +686,16 @@ func (f form) view(width int, mouse bool) modal {
 		md.text(dimStyle.Render(save))
 	}
 	return md
+}
+
+// inputView draws a text field w cells wide. The field works out which part of
+// a longer text to show only when its cursor moves, so move it there and back.
+func inputView(in textinput.Model, w int) string {
+	at := in.Position()
+	in.Width = w
+	in.CursorEnd()
+	in.SetCursor(at)
+	return in.View()
 }
 
 // focusField moves the cursor to field i (a mouse click on it).

@@ -364,3 +364,27 @@ func TestNotesKeepTheirLines(t *testing.T) {
 		t.Errorf("notes = %q, %v; want %q", got.Description, err, want)
 	}
 }
+
+// A long text scrolls inside its field instead of pushing the box off screen.
+func TestLongTextStaysInItsField(t *testing.T) {
+	f := newFixture(t)
+	fits := func(what, want string) {
+		t.Helper()
+		out := f.m.View()
+		for _, l := range strings.Split(out, "\n") {
+			if width(strings.TrimRight(l, " ")) > 84 {
+				t.Fatalf("%s: a line is %d wide:\n%s", what, width(l), out)
+			}
+		}
+		if !strings.Contains(out, want) || !strings.Contains(out, "╮") {
+			t.Errorf("%s: no %q, or no corner:\n%s", what, want, out)
+		}
+	}
+	long := "Start " + strings.Repeat("word ", 40) + "end"
+	f.keys("a", long)
+	fits("quick add", "end")
+	f.keys("tab")
+	fits("form, at the end", "end")
+	f.send(tea.KeyMsg{Type: tea.KeyHome})
+	fits("form, at the start", "Start")
+}

@@ -67,7 +67,7 @@ func (m Model) quickPopup() modal {
 	var md modal
 	md.text(headerStyle.Render("New event"))
 	md.text("")
-	md.text(m.quick.View())
+	md.text(inputView(m.quick, min(max(width(m.quick.Value()), 64), max(m.width-6, 10))))
 	r, err := m.parseQuick()
 	switch {
 	case m.quickErr != "":
