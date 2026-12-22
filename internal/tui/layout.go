@@ -42,6 +42,15 @@ func (m Model) layout() (string, hitMap) {
 			calendars: m.calendars, width: m.width, height: bodyH, loc: m.loc(), today: m.today, palette: m.palette})
 	}
 	if md, ok := m.popup(); ok {
+		if m.mode == modeForm {
+			above := bodyH / 3
+			if m.form.pickerOpen() { // room for the list under the field
+				above = 1
+			}
+			md, _, _ = md.scrolled(bodyH, md.focus-above)
+		} else {
+			md, _, _ = md.scrolled(bodyH, m.popTop)
+		}
 		box, boxHits := md.render()
 		var x, y int
 		body, x, y = overlay(m.width, bodyH, box)
@@ -70,6 +79,9 @@ func (m Model) popup() (modal, bool) {
 	switch m.mode {
 	case modeHelp:
 		md.text(helpText(m.deps.Mouse))
+		md.foot = len(md.lines)
+		md.text("")
+		md.text("Press any key to close.")
 	case modeForm:
 		return m.form.view(min(m.width-4, 80), m.deps.Mouse), true
 	case modeGoto:
@@ -93,6 +105,7 @@ func (m Model) popup() (modal, bool) {
 		p.Event(m.detail)
 		text := strings.TrimRight(b.String(), "\n")
 		md.text(text)
+		md.foot = len(md.lines)
 		md.text("")
 		can := permissions(m.detail, m.calendars[m.detail.CalendarID])
 		var bs []button
@@ -149,6 +162,7 @@ func (m Model) popup() (modal, bool) {
 		for _, e := range m.logEntries {
 			md.text(joinWrapped([]string{e.Time.In(m.loc()).Format("Mon 02 Jan 15:04"), output.OneLine(e.Message)}, "  ", max(m.width-8, 20)))
 		}
+		md.foot = len(md.lines)
 		md.text("")
 		md.text(dimStyle.Render("any key closes · clindar log shows more"))
 	case modeColor:

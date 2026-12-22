@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/charmbracelet/lipgloss"
@@ -11,6 +13,44 @@ import (
 type modal struct {
 	lines []string
 	hits  hitMap
+	foot  int // the first of the last lines (buttons, hints), which stay in view; 0: none
+	focus int // the line to keep in view, in a pop-up that follows its cursor
+}
+
+// scrolled fits the pop-up into height rows, box included: from line top on,
+// with a line saying there is more. It returns the top used, and the last one
+// possible (0: everything fits).
+func (m modal) scrolled(height, top int) (modal, int, int) {
+	foot := m.foot
+	if foot == 0 {
+		foot = len(m.lines)
+	}
+	room := height - 2 - (len(m.lines) - foot) - 1 // 2: the border; 1: the "more" line
+	if len(m.lines)+2 <= height || room < 1 {
+		return m, 0, 0
+	}
+	last := foot - room
+	top = min(max(top, 0), last)
+	arrow := func(more bool, s string) string {
+		if more {
+			return s
+		}
+		return " "
+	}
+	more := fmt.Sprintf("%s%s lines %d–%d of %d", arrow(top > 0, "↑"), arrow(top < last, "↓"), top+1, top+room, foot)
+	out := modal{lines: slices.Concat(m.lines[top:top+room], []string{dimStyle.Render(more)}, m.lines[foot:])}
+	for _, h := range m.hits {
+		switch {
+		case h.y >= foot:
+			h.y += room + 1 - foot
+		case h.y >= top && h.y < top+room:
+			h.y -= top
+		default:
+			continue
+		}
+		out.hits = append(out.hits, h)
+	}
+	return out, top, last
 }
 
 // button acts as pressing key when clicked, so mouse and keyboard share one code path.

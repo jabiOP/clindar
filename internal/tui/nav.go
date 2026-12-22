@@ -119,6 +119,38 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	return m, m.reloadIfNeeded()
 }
 
+// topIfOpened shows a pop-up that just opened from its top.
+func (m Model) topIfOpened(before mode) Model {
+	if m.mode != before {
+		m.popTop = 0
+	}
+	return m
+}
+
+// scrollPopup is where a movement key scrolls the open details, help or log
+// to, when they don't fit the screen; when they do, those keys close them.
+func (m Model) scrollPopup(k tea.KeyMsg) (top int, ok bool) {
+	if m.pendingD || (m.mode != modeDetail && m.mode != modeHelp && m.mode != modeLog) { // d, j, d is no dd
+		return 0, false
+	}
+	by := 0
+	switch page := max(m.height/2, 1); {
+	case key.Matches(k, keys.Down):
+		by = 1
+	case key.Matches(k, keys.Up):
+		by = -1
+	case key.Matches(k, keys.ScrollDown):
+		by = page
+	case key.Matches(k, keys.ScrollUp):
+		by = -page
+	default:
+		return 0, false
+	}
+	md, _ := m.popup()
+	_, top, last := md.scrolled(m.height-1, m.popTop)
+	return min(max(top+by, 0), last), last > 0
+}
+
 func (m Model) gridKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch {
 	case key.Matches(k, keys.Left):

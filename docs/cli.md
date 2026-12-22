@@ -65,7 +65,8 @@ echo "Write quarterly report" | clindar add - --at "tomorrow 9:00" --dur 2h
 A title from **stdin** (`-`, or no title at all) is always literal and needs `--at`: a line from a file must never
 be read as dates or repeats.
 
-Other flags: `-c CALENDAR` (default: config `default_calendar`, else your primary calendar), `--where`, `--desc`,
+Other flags: `-c CALENDAR` (name or ID; an ID if several share the name; default: config `default_calendar`, else your
+primary calendar), `--where`, `--desc`,
 `--invite EMAIL` (repeatable), `--repeat daily|weekdays|weekly|monthly|yearly|FREQ=…` (an RFC 5545 rule),
 `--until DATE`, `--count N` (these replace a raw rule's own limit). A series starts on the first day its rule names:
 `--at sat --repeat weekdays` starts on Monday.
@@ -320,7 +321,9 @@ created. `Enter` saves, `Tab` opens the full form with it, `Esc` cancels.
 Color), `h`/`l` change it and `Space` opens its list, where typing filters and `Enter` chooses; the Color list is a
 grid grouped by color family. `Enter` saves from any field, `Ctrl-S` too, even with a list open. `Esc` closes an
 open list; on a changed form, `Esc` then `Enter` discards and `Esc` `Esc` keeps editing. The Calendar can change on an
-existing event when it may move (see `edit -c`).
+existing event when it may move (see `edit -c`). In Notes, `Ctrl-O` starts a new line (shown as `↵`).
+
+Details, help and the log scroll with `j`/`k` and `J`/`K` when they don't fit the screen.
 
 **Mouse** (`mouse = true`): click a day to select it, click it again to pick its events, double-click it to add an
 event; drag across days to add one spanning them. Click an event for its details; drag it to another day, or drag its

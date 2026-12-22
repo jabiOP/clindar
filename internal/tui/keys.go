@@ -1,6 +1,10 @@
 package tui
 
-import "github.com/charmbracelet/bubbles/key"
+import (
+	"strings"
+
+	"github.com/charmbracelet/bubbles/key"
+)
 
 // keys is the single source of truth for bindings: Update matches on them
 // and the help screen renders them.
@@ -47,5 +51,5 @@ func helpText(mouse bool) string {
 			"  change an event's color: right-click it, press and hold it, or [Color] in its details\n" +
 			"  select text: Option-drag in iTerm2, fn-drag in macOS Terminal, Shift-drag elsewhere\n"
 	}
-	return s + "\nPress any key to close."
+	return strings.TrimSuffix(s, "\n")
 }

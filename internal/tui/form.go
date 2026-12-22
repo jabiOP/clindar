@@ -222,6 +222,7 @@ func newForm(editing *model.Event, dates timeparse.Parser) form {
 	f.inputs[fDate].Placeholder = "20/11, fri, or 20/11-23/11 (all-day)"
 	f.inputs[fStart].Placeholder = "15:30, 3pm (empty = all day)"
 	f.inputs[fEnd].Placeholder = "16:30 (same day; earlier = next day), or 21/11 02:00"
+	f.inputs[fNotes].Placeholder = "ctrl+o for a new line"
 	f.inputs[fDuration].Placeholder = "45m, 1h30m (instead of End)"
 	f.inputs[fInvite].Placeholder = "emails, comma-separated"
 	f.pickers[fAllDay] = picker{title: "All-day", options: []option{{label: "yes", value: "yes"}, {label: "no", value: "no"}}}
@@ -248,11 +249,9 @@ func (f form) dateLayout() string {
 func newEventForm(day time.Time, cals []model.Calendar, defaultCal string, dates timeparse.Parser) form {
 	f := newForm(nil, dates)
 	opts := writableCalendars(cals)
-	chosen := -1
-	for i, o := range opts {
-		if chosen < 0 && (o.value == defaultCal || (defaultCal != "" && strings.EqualFold(o.label, defaultCal))) {
-			chosen = i
-		}
+	chosen := slices.IndexFunc(opts, func(o option) bool { return o.value == defaultCal }) // an ID wins over a name
+	if chosen < 0 && defaultCal != "" {
+		chosen = slices.IndexFunc(opts, func(o option) bool { return strings.EqualFold(o.label, defaultCal) })
 	}
 	if chosen < 0 {
 		chosen = 0
@@ -375,7 +374,14 @@ func (f form) remember() form {
 	return f
 }
 
+// newline stands for a line break in Notes, a single-line field: the input
+// itself would turn it into a space, and joining the lines would save them so.
+const newline = "↵"
+
 func (f form) setText(i int, v string) form {
+	if i == fNotes {
+		v = strings.NewReplacer("\r\n", newline, "\n", newline).Replace(v)
+	}
 	f.inputs[i].SetValue(v)
 	return f
 }
@@ -433,6 +439,13 @@ func (f form) Update(msg tea.Msg) (form, tea.Cmd) {
 	if f.isPicker(f.focus) {
 		return f, nil
 	}
+	if isKey && f.focus == fNotes { // ctrl+o, or pasted lines
+		if k.Type == tea.KeyCtrlO {
+			k = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(newline)}
+		}
+		k.Runes = []rune(strings.NewReplacer("\r\n", newline, "\r", newline, "\n", newline).Replace(string(k.Runes)))
+		msg = k
+	}
 	wasEmpty := f.value(fStart) == ""
 	var cmd tea.Cmd
 	f.inputs[f.focus], cmd = f.inputs[f.focus].Update(msg)
@@ -472,6 +485,9 @@ func (f form) pickOption(i int) form {
 func (f form) value(i int) string {
 	if p, ok := f.pickers[i]; ok {
 		return p.current().value
+	}
+	if i == fNotes {
+		return strings.TrimSpace(strings.ReplaceAll(f.inputs[i].Value(), newline, "\n"))
 	}
 	return strings.TrimSpace(f.inputs[i].Value())
 }
@@ -613,6 +629,7 @@ func (f form) view(width int, mouse bool) modal {
 	for i, in := range f.inputs {
 		label := fit(fieldLabels[i], 10)
 		if i == f.focus {
+			md.focus = len(md.lines)
 			label = selectedStyle.Render(label)
 		}
 		var value string
@@ -642,6 +659,7 @@ func (f form) view(width int, mouse bool) modal {
 			}
 		}
 	}
+	md.foot = len(md.lines)
 	if f.err != "" {
 		md.text("")
 		md.text(errorStyle.Render(f.err))
@@ -662,7 +680,11 @@ func (f form) view(width int, mouse bool) modal {
 		md.text(dimStyle.Render("ctrl+s save"))
 	} else {
 		md.text(dimStyle.Render("ctrl+j/tab next · ctrl+k previous · h/l change · space list"))
-		md.text(dimStyle.Render("enter or ctrl+s save · esc then enter discard"))
+		save := "enter or ctrl+s save · esc then enter discard"
+		if f.focus == fNotes {
+			save = "ctrl+o new line · " + save
+		}
+		md.text(dimStyle.Render(save))
 	}
 	return md
 }

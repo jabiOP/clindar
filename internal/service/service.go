@@ -43,17 +43,32 @@ func (s *Service) Calendars(ctx context.Context) ([]model.Calendar, error) {
 	return s.store.Calendars(ctx, s.account)
 }
 
-// ResolveCalendar finds a calendar by exact ID or case-insensitive name.
+// ResolveCalendar finds a calendar by exact ID or case-insensitive name; a
+// name several calendars share is refused.
 // "" means the primary calendar.
 func (s *Service) ResolveCalendar(ctx context.Context, nameOrID string) (model.Calendar, error) {
 	cals, err := s.Calendars(ctx)
 	if err != nil {
 		return model.Calendar{}, err
 	}
+	var named []model.Calendar
 	for _, c := range cals {
-		if (nameOrID == "" && c.Primary) || c.ID == nameOrID || (nameOrID != "" && strings.EqualFold(c.Name, nameOrID)) {
-			return c, nil
+		if (nameOrID == "" && c.Primary) || (nameOrID != "" && c.ID == nameOrID) {
+			return c, nil // an ID wins over another calendar's name
 		}
+		if nameOrID != "" && strings.EqualFold(c.Name, nameOrID) {
+			named = append(named, c)
+		}
+	}
+	if len(named) == 1 {
+		return named[0], nil
+	}
+	if len(named) > 1 {
+		var ids []string
+		for _, c := range named {
+			ids = append(ids, c.ID)
+		}
+		return model.Calendar{}, fmt.Errorf("%d calendars are called %q: use an ID (%s)", len(named), nameOrID, strings.Join(ids, ", "))
 	}
 	if nameOrID == "" {
 		return model.Calendar{}, fmt.Errorf("primary calendar: %w (run clindar sync)", ErrNoCalendar)

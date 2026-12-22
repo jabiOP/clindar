@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -273,5 +274,93 @@ func TestNothingFromAnEventControlsTheTerminal(t *testing.T) {
 		if out := f.m.View(); strings.ContainsAny(out, "\x1b\x07") || strings.Count(out, "\n") != 19 {
 			t.Errorf("after %v (%d lines): %q", keys, strings.Count(out, "\n")+1, out)
 		}
+	}
+}
+
+func TestLongDetailsScroll(t *testing.T) {
+	f := newMouseFixture(t)
+	f.send(tea.WindowSizeMsg{Width: 100, Height: 16})
+	var notes []string
+	for i := range 40 {
+		notes = append(notes, fmt.Sprintf("note %02d", i))
+	}
+	e := testutil.Timed("long", "Long", f.at(12, 8), time.Hour)
+	e.Description = strings.Join(notes, "\n")
+	f.put(e)
+	f.keys("enter", "enter")
+	if out := f.m.View(); !strings.Contains(out, "[Close]") || !strings.Contains(out, "↓ lines 1–") || strings.Contains(out, "note 39") {
+		t.Fatalf("the buttons must stay in view, and say there is more:\n%s", out)
+	}
+
+	f.keys("J", "J", "J", "J", "J", "J", "J", "J", "J")
+	if out := f.m.View(); f.model().mode != modeDetail || !strings.Contains(out, "note 39") {
+		t.Fatalf("scrolled down (mode %v):\n%s", f.model().mode, out)
+	}
+	top := f.model().popTop
+	f.keys("k")
+	if got := f.model().popTop; got != top-1 {
+		t.Errorf("k: top %d → %d", top, got)
+	}
+	f.keys("d", "j", "d")
+	if f.model().mode != modeDetail || !slices.Contains(f.titlesOn(12), "Long") {
+		t.Error("d j d deleted the event")
+	}
+	f.keys("x")
+	f.click(f.button("esc")) // a button is still clicked where it's drawn
+	if f.model().mode != modeNormal {
+		t.Fatalf("[Close]: mode %v", f.model().mode)
+	}
+	f.keys("enter")
+	if m := f.model(); m.mode != modeDetail || m.popTop != 0 {
+		t.Errorf("opened again: mode %v, top %d; want the top", m.mode, m.popTop)
+	}
+}
+
+func TestHelpScrollsOnAShortScreen(t *testing.T) {
+	f := newFixture(t)
+	f.keys("?", "J", "J", "J")
+	if out := f.m.View(); f.model().mode != modeHelp || !strings.Contains(out, "quit") || !strings.Contains(out, "Press any key") {
+		t.Errorf("mode %v:\n%s", f.model().mode, out)
+	}
+	f.keys("x")
+	f.send(tea.WindowSizeMsg{Width: 100, Height: 50})
+	f.keys("?", "j")
+	if f.model().mode != modeNormal {
+		t.Error("when all of it shows, any key closes it")
+	}
+}
+
+// Every field, its list and the buttons can be reached on a small screen.
+func TestFormFollowsItsFieldOnAShortScreen(t *testing.T) {
+	f := newMouseFixture(t)
+	f.send(tea.WindowSizeMsg{Width: 80, Height: 16})
+	f.openFullForm()
+	for i := range fieldCount {
+		f.focus(i)
+		out := f.m.View()
+		if !strings.Contains(out, fieldLabels[i]) || !strings.Contains(out, "[Save]") || strings.Count(out, "\n") != 15 {
+			t.Errorf("on %s:\n%s", fieldLabels[i], out)
+		}
+	}
+	f.click(f.where(func(t target) bool { return t.kind == targetField && t.field == fWhere }))
+	if got := f.model().form.focus; got != fWhere {
+		t.Errorf("a click on Where went to %s", fieldLabels[got])
+	}
+}
+
+func TestNotesKeepTheirLines(t *testing.T) {
+	f := newFixture(t)
+	e := testutil.Timed("n", "Notes", f.at(12, 8), time.Hour)
+	e.Description = "one\r\ntwo"
+	f.put(e)
+	f.keys("enter", "e")
+	f.focus(fNotes)
+	f.keys("!")
+	f.send(tea.KeyMsg{Type: tea.KeyCtrlO}, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("three\nfour"), Paste: true})
+	f.keys("enter")
+
+	got, err := f.svc.Get(context.Background(), "n")
+	if want := "one\ntwo!\nthree\nfour"; err != nil || got.Description != want {
+		t.Errorf("notes = %q, %v; want %q", got.Description, err, want)
 	}
 }

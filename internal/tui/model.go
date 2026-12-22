@@ -94,6 +94,7 @@ type Model struct {
 	drag      dragState   // mouse drag in the grid (Phase 12)
 	span      spanDrag    // mouse drag across empty days (Task 14.18)
 	hover     edgeRef     // the handle under the pointer (Phase 12.7)
+	popTop    int         // the first line shown of a pop-up too tall for the screen
 	copySeq   string      // an OSC 52 sequence sent with the next frames (Task 15.8)
 
 	dayMode   bool // event mode: j/k pick an event on the selected grid day (Task 14.8)
@@ -382,7 +383,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.mode != modeNormal { // something else was opened meanwhile
 			return m, nil
 		}
-		m.logEntries, m.mode = msg.entries, modeLog
+		m.logEntries, m.mode, m.popTop = msg.entries, modeLog, 0
 		m.started = m.deps.Now() // seen: the status bar stops counting them
 		return m, m.load()
 	case copyMsg:
@@ -428,9 +429,17 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		cmd := m.startSync()
 		return m, tea.Batch(m.load(), cmd)
 	case tea.KeyMsg:
-		return m.handleKey(msg)
+		if top, ok := m.scrollPopup(msg); ok {
+			m.popTop = top
+			return m, nil
+		}
+		before := m.mode
+		next, cmd := m.handleKey(msg)
+		return next.(Model).topIfOpened(before), cmd
 	case tea.MouseMsg:
-		return m.handleMouse(msg)
+		before := m.mode
+		next, cmd := m.handleMouse(msg)
+		return next.(Model).topIfOpened(before), cmd
 	}
 	return m, nil
 }

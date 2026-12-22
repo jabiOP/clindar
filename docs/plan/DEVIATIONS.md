@@ -364,5 +364,5 @@ One line per deviation: what changed, and why.
   - A refused split drops its new half too (`Event.SplitFrom`), and the calendar is then listed again in full.
   - The daemon reads the account and its login each round, and `daemon uninstall` stops it.
   - A form or quick add stays open, with the error, until its save worked.
-  - Known and left: editing Notes in the form joins its lines into one; long details and help don't scroll; two
-    calendars with the same name: `-c` takes the first.
+  - Notes shows line breaks as `↵` (`ctrl+o` adds one); details, help, log and the form scroll when they don't fit.
+  - A calendar name that several calendars share is refused, with their IDs; an ID wins over a name.
