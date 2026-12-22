@@ -318,3 +318,38 @@ func TestDiscardedSplitTakesTheNewSeriesWithIt(t *testing.T) {
 		t.Errorf("%d ops still pending", n)
 	}
 }
+
+// A series made offline, with a changed occurrence, then moved to another
+// calendar: the change goes along. And one whose creation was tried already
+// may be on Google, so it's moved there, not created again.
+func TestMoveBeforeTheSeriesIsSent(t *testing.T) {
+	for _, tried := range []bool{false, true} {
+		w := newWorld(t)
+		w.google.AddCalendar(model.Calendar{AccountID: testutil.Account, ID: "work", Name: "Work", Selected: true, AccessRole: "owner"})
+		w.sync()
+		s, err := w.svc.Create(w.ctx, service.Draft{Title: "Standup", Start: w.at(16, 9), End: w.at(16, 10), Recurrence: []string{"RRULE:FREQ=DAILY;COUNT=3"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tried {
+			w.google.LoseAnswer = true
+			w.engine.Sync(w.ctx)
+		}
+		second := model.InstanceID(s.ID, w.at(17, 9), false)
+		if _, err := w.svc.Update(w.ctx, second, service.Changes{Title: ptr("Retro")}, service.ScopeThis); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.svc.Update(w.ctx, model.InstanceID(s.ID, w.at(18, 9), false), service.Changes{CalendarID: ptr("work")}, service.ScopeAll); err != nil {
+			t.Fatal(err)
+		}
+
+		w.sync()
+
+		if got, ok := w.google.Event("work", second); !ok || got.Title != "Retro" || w.localTitle(second) != "Retro" {
+			t.Errorf("tried %v: Google has %q, clindar %q; want Retro", tried, got.Title, w.localTitle(second))
+		}
+		if left, ok := w.google.Event(testutil.Calendar, s.ID); ok && !left.Cancelled() {
+			t.Errorf("tried %v: the series is in both calendars", tried)
+		}
+	}
+}

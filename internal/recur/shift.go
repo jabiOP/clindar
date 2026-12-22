@@ -144,6 +144,17 @@ func shiftDays(parts []string, days int, from, to time.Time) ([]string, error) {
 			names = append(names, weekdayCodes[((i+days)%7+7)%7])
 		}
 		out = replacePart(out, "BYDAY", strings.Join(names, ","))
+		if n, ok := partValue(parts, "INTERVAL"); ok && n != "1" && freq == "WEEKLY" && len(names) > 1 {
+			// "Every second week, Mon and Wed" moved to Sat and Mon: the week those
+			// days share must move too, or they'd fall in alternating weeks.
+			first, ok := partValue(parts, "WKST")
+			if !ok {
+				first = "MO" // the default
+			}
+			if i := slices.Index(weekdayCodes[:], strings.ToUpper(first)); i >= 0 {
+				out = withPart(out, "WKST", weekdayCodes[((i+days)%7+7)%7])
+			}
+		}
 	}
 	if v, ok := partValue(parts, "BYMONTHDAY"); ok {
 		switch {

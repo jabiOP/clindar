@@ -55,7 +55,8 @@ var ErrPendingDelete = errors.New("event has a pending delete")
 //	patch     delete  delete (original If-Match)
 //	delete    any     ErrPendingDelete
 //	any       insert  error  (IDs are unique; this is a bug)
-//	insert    move    insert, re-addressed to the destination (it hasn't reached Google)
+//	insert    move    insert, re-addressed to the destination (it hasn't reached Google);
+//	                  once tried, it may have: a separate move, or it could end up in both
 //	other     move    a separate move after it (the patch goes to the source calendar)
 //	move      any     a separate op (a move is never merged into)
 //
@@ -82,8 +83,8 @@ func (s *Store) Enqueue(ctx context.Context, op Op) error {
 			return fmt.Errorf("enqueue insert for %s: already has a pending %s", op.EventID, existing.Kind)
 		}
 		switch {
-		case op.Kind == OpMove && existing.Kind == OpInsert:
-			return tx.readdressInsert(ctx, existing.Seq, op.Destination, op.Payload)
+		case op.Kind == OpMove && existing.Kind == OpInsert && existing.Attempts == 0:
+			return tx.readdressInsert(ctx, existing, op.Destination, op.Payload)
 		case op.Kind == OpMove || existing.Kind == OpMove:
 			return tx.insertOp(ctx, op)
 		}
@@ -115,14 +116,20 @@ func (s *Store) insertOp(ctx context.Context, op Op) error {
 }
 
 // readdressInsert points a pending insert at another calendar: moving an event
-// that hasn't reached Google yet is just creating it somewhere else.
-func (s *Store) readdressInsert(ctx context.Context, seq int64, calendarID string, payload model.Event) error {
+// that hasn't reached Google yet is just creating it somewhere else. Pending
+// edits to a series' occurrences go there too.
+func (s *Store) readdressInsert(ctx context.Context, insert Op, calendarID string, payload model.Event) error {
 	p, err := encodePayload(OpInsert, payload)
 	if err != nil {
 		return err
 	}
 	_, err = s.q.ExecContext(ctx, `UPDATE outbox SET calendar_id = ?, payload = ?, version = version + 1
-		WHERE seq = ?`, calendarID, p, seq)
+		WHERE seq = ?`, calendarID, p, insert.Seq)
+	if err != nil {
+		return err
+	}
+	_, err = s.q.ExecContext(ctx, `UPDATE outbox SET calendar_id = ? WHERE account_id = ? AND calendar_id = ?
+		AND substr(event_id, 1, length(?) + 1) = ? || '_'`, calendarID, insert.AccountID, insert.CalendarID, insert.EventID, insert.EventID)
 	return err
 }
 

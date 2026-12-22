@@ -31,6 +31,8 @@ func TestShift(t *testing.T) {
 			[]string{"RRULE:FREQ=WEEKLY;BYDAY=MO"}, at(11, 3, 9), []string{"RRULE:FREQ=WEEKLY;BYDAY=TU"}},
 		{"weekdays named, one day earlier", at(11, 2, 9), at(11, 16, 9), func(e *model.Event) { timed(e, at(11, 15, 9)) },
 			[]string{"RRULE:FREQ=WEEKLY;BYDAY=MO,TH"}, at(11, 1, 9), []string{"RRULE:FREQ=WEEKLY;BYDAY=SU,WE"}},
+		{"every other week, across the start of the week", at(11, 2, 9), at(11, 16, 9), func(e *model.Event) { timed(e, at(11, 14, 9)) },
+			[]string{"RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,WE"}, at(10, 31, 9), []string{"RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SA,MO;WKST=SA"}},
 		{"another time only", at(11, 2, 9), at(11, 16, 9), func(e *model.Event) { timed(e, at(11, 16, 7)) },
 			[]string{"RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261123T135959Z", "EXDATE;TZID=America/New_York:20261109T090000"},
 			at(11, 2, 7), []string{"RRULE:FREQ=WEEKLY;BYDAY=MO;UNTIL=20261123T045959Z", "EXDATE:20261109T120000Z"}},
