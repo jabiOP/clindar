@@ -166,3 +166,32 @@ func TestInstanceLinkReplacesADatedSeriesLink(t *testing.T) {
 		t.Errorf("Link = %s, want %s", inst.Link, want)
 	}
 }
+
+// A series made only of extra dates includes its own start (RFC 5545).
+func TestExpandDatesOnlyIncludesTheStart(t *testing.T) {
+	ny := testutil.NY(t)
+	m := weeklyStandup(t, "RDATE;TZID=America/New_York:20261105T090000")
+
+	got, err := recur.Expand(m, nil, time.Date(2026, 11, 1, 0, 0, 0, 0, ny), time.Date(2026, 12, 1, 0, 0, 0, 0, ny))
+
+	if want := []string{"Nov 02 09:00 Standup", "Nov 05 09:00 Standup"}; err != nil || !equal(starts(got, ny), want) {
+		t.Errorf("Expand = %v, %v; want %v", starts(got, ny), err, want)
+	}
+}
+
+// Years of a daily series with hundreds of changed days must not take long:
+// the TUI expands every series on each load.
+func BenchmarkExpandLongSeries(b *testing.B) {
+	start := time.Date(2016, 1, 1, 9, 0, 0, 0, time.UTC)
+	m := testutil.Timed("d", "Daily", start, time.Hour)
+	m.Recurrence = []string{"RRULE:FREQ=DAILY"}
+	var exceptions []model.Event
+	for i := range 300 {
+		exceptions = append(exceptions, model.Event{SeriesID: "d", Status: model.StatusCancelled, OriginalStart: start.AddDate(0, 0, 12*i)})
+	}
+	for b.Loop() {
+		if _, err := recur.Expand(m, exceptions, start.AddDate(10, 0, 0), start.AddDate(10, 1, 0)); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

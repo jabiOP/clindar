@@ -179,15 +179,15 @@ func (m Model) listKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // moveDays moves the selection; scroll also moves the grid window.
 func (m Model) moveDays(n int, scroll bool) Model {
-	m.selected = m.selected.AddDate(0, 0, n)
+	m.selected = model.AddDays(m.selected, n)
 	if scroll {
-		m.gridStart = m.gridStart.AddDate(0, 0, n)
+		m.gridStart = model.AddDays(m.gridStart, n)
 	}
-	switch end := m.gridStart.AddDate(0, 0, gridDays); {
+	switch end := model.AddDays(m.gridStart, gridDays); {
 	case m.selected.Before(m.gridStart):
 		m.gridStart = weekStart(m.selected, m.deps.WeekStart)
 	case !m.selected.Before(end):
-		m.gridStart = weekStart(m.selected, m.deps.WeekStart).AddDate(0, 0, -21)
+		m.gridStart = model.AddDays(weekStart(m.selected, m.deps.WeekStart), -21)
 	}
 	return m
 }
@@ -239,7 +239,7 @@ func (m Model) prependList() (tea.Model, tea.Cmd) {
 	if refs := m.entryRefs(); len(refs) > 0 {
 		m.listAnchor = &refs[0]
 	}
-	m.listFrom, m.listSpan = m.listFrom.AddDate(0, 0, -listStep), m.listSpan+listStep
+	m.listFrom, m.listSpan = model.AddDays(m.listFrom, -listStep), m.listSpan+listStep
 	return m, m.reloadIfNeeded()
 }
 

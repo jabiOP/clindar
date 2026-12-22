@@ -30,6 +30,8 @@ func TestParse(t *testing.T) {
 		{line: "Trip 20/11-23/11", def: today, title: "Trip", start: day(20), end: day(24), allDay: true},
 		{line: "Standup weekdays 9:00 15m", def: today, title: "Standup", start: at(12, 9, 0), end: at(12, 9, 15),
 			rule: "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"},
+		{line: "Standup sat weekdays 9:00", def: today, title: "Standup", start: at(16, 9, 0), end: at(16, 10, 0), // from Monday
+			rule: "RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"},
 		{line: "Call mom", def: today, title: "Call mom", start: day(12), end: day(13), allDay: true},
 		{line: "Report Q3 2026", def: today, title: "Report Q3 2026", start: day(12), end: day(13), allDay: true},
 		{line: "Gym tomorrow 7am weekly", def: today, title: "Gym", start: at(13, 7, 0), end: at(13, 8, 0),
@@ -81,6 +83,20 @@ func TestPreview(t *testing.T) {
 		r, err := quickadd.Parse(line, def, now, timeparse.Parser{})
 		if err != nil || r.Preview() != want {
 			t.Errorf("%q: preview %q, %v; want %q", line, r.Preview(), err, want)
+		}
+	}
+}
+
+func TestPreviewOfSeveralDays(t *testing.T) {
+	now := time.Date(2026, 11, 12, 10, 30, 0, 0, time.UTC)
+	today := quickadd.Defaults{From: now, To: now}
+	for line, want := range map[string]string{
+		"Party 22:00-01:00": "Thu 12 Nov, 22:00–01:00 (next day)",
+		"Sail 9:00 3d":      "Thu 12 Nov, 09:00 – Sun 15 Nov, 09:00",
+	} {
+		r, err := quickadd.Parse(line, today, now, timeparse.Parser{})
+		if err != nil || r.Preview() != want {
+			t.Errorf("%s: preview = %q, %v; want %q", line, r.Preview(), err, want)
 		}
 	}
 }

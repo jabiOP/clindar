@@ -37,7 +37,22 @@ func ruleSet(m model.Event) (*rrule.Set, error) {
 		return nil, fmt.Errorf("series %s: parse recurrence %q: %w", m.ID, m.Recurrence, err)
 	}
 	set.DTStart(m.Start.In(loc))
+	if set.GetRRule() == nil { // only extra dates (RDATE): the start is an occurrence too (RFC 5545)
+		set.RDate(m.Start.In(loc))
+	}
 	return set, nil
+}
+
+// FirstStart returns when the series' first occurrence starts: master.Start, or
+// later if the rule doesn't include it (weekdays, starting on a Saturday). ok
+// is false if the rule gives no occurrence at all.
+func FirstStart(master model.Event) (start time.Time, ok bool, err error) {
+	set, err := ruleSet(master)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	first := set.After(master.Start, true)
+	return first, !first.IsZero(), nil
 }
 
 // Instance builds the virtual instance of master at originalStart.
@@ -97,9 +112,10 @@ func Expand(master model.Event, exceptions []model.Event, from, to time.Time) ([
 		return nil, err
 	}
 	replaced := map[int64]bool{}
+	slot := slotsOf(set, exceptions)
 	var out []model.Event
 	for _, ex := range exceptions {
-		if !isSlot(set, ex.OriginalStart) {
+		if !slot[ex.OriginalStart.Unix()] {
 			continue
 		}
 		replaced[ex.OriginalStart.Unix()] = true
@@ -141,6 +157,28 @@ func Lookup(master model.Event, exceptions []model.Event, originalStart time.Tim
 		return model.Event{}, ErrNoSuchInstance
 	}
 	return Instance(master, originalStart), nil
+}
+
+// slotsOf returns the occurrences of set from the first exception's to the
+// last one's. One walk for all of them: each walk starts at the series' start.
+func slotsOf(set *rrule.Set, exceptions []model.Event) map[int64]bool {
+	slots := map[int64]bool{}
+	if len(exceptions) == 0 {
+		return slots
+	}
+	first, last := exceptions[0].OriginalStart, exceptions[0].OriginalStart
+	for _, ex := range exceptions {
+		if ex.OriginalStart.Before(first) {
+			first = ex.OriginalStart
+		}
+		if ex.OriginalStart.After(last) {
+			last = ex.OriginalStart
+		}
+	}
+	for _, t := range set.Between(first, last, true) {
+		slots[t.Unix()] = true
+	}
+	return slots
 }
 
 func isSlot(set *rrule.Set, t time.Time) bool {

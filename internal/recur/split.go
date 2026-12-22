@@ -15,7 +15,8 @@ var ErrSplitAtFirst = errors.New("split point is the first instance; edit the wh
 // SplitAt divides a series at the instance originally starting at `at`.
 // before keeps the series' instances strictly before `at`; after describes the
 // remaining instances, for a new series starting at `at`. COUNT is shared out
-// between the two; EXDATE/RDATE lines are copied to both (out-of-range ones are harmless).
+// between the two; EXDATE lines are copied to both (out-of-range ones are
+// harmless), and extra dates (RDATE) go to the side they're on.
 func SplitAt(master model.Event, at time.Time) (before, after []string, err error) {
 	set, err := ruleSet(master)
 	if err != nil {
@@ -35,6 +36,9 @@ func SplitAt(master model.Event, at time.Time) (before, after []string, err erro
 	}
 	for _, line := range master.Recurrence {
 		body, isRule := strings.CutPrefix(line, "RRULE:")
+		if strings.HasPrefix(line, "RDATE") {
+			continue // below
+		}
 		if !isRule {
 			before = append(before, line)
 			after = append(after, line)
@@ -53,7 +57,31 @@ func SplitAt(master model.Event, at time.Time) (before, after []string, err erro
 		before = append(before, "RRULE:"+strings.Join(beforeRule, ";"))
 		after = append(after, "RRULE:"+strings.Join(afterRule, ";"))
 	}
-	return before, after, nil
+	var early, late []time.Time
+	for _, t := range set.GetRDate() {
+		if t.Before(at) {
+			early = append(early, t)
+		} else {
+			late = append(late, t)
+		}
+	}
+	return append(before, dateLines("RDATE", early, master.AllDay)...),
+		append(after, dateLines("RDATE", late, master.AllDay)...), nil
+}
+
+// dateLines writes an EXDATE or RDATE line for dates (none if there are none).
+func dateLines(name string, dates []time.Time, allDay bool) []string {
+	if len(dates) == 0 {
+		return nil
+	}
+	if allDay {
+		name += ";VALUE=DATE"
+	}
+	var values []string
+	for _, t := range dates {
+		values = append(values, untilValue(t, allDay))
+	}
+	return []string{name + ":" + strings.Join(values, ",")}
 }
 
 // untilValue formats t for an UNTIL clause: a UTC timestamp for timed series,

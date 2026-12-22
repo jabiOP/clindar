@@ -22,6 +22,8 @@ type Changes struct {
 	ColorID                      *string   // "" = back to the calendar's color
 	LabelID                      *string   // a color label of the calendar; "" = none
 	CalendarID                   *string   // name or ID: moves the event (an instance's whole series: scope all)
+
+	zone string // the calendar's time zone, for an event that has none yet (set by Update)
 }
 
 func (c Changes) withoutTiming() Changes {
@@ -69,6 +71,9 @@ func (c Changes) apply(e *model.Event) error {
 	if e.AllDay {
 		e.Start, e.End, e.TimeZone = dateOnly(e.Start), dateOnly(e.End), ""
 	} else if c.Start != nil {
+		if e.TimeZone == "" { // it was all-day
+			e.TimeZone = c.zone
+		}
 		e.TimeZone = zoneName(c.Start.Location(), e.TimeZone)
 	}
 	return validate(*e)
@@ -80,7 +85,8 @@ func (s *Service) Update(ctx context.Context, id string, ch Changes, scope Scope
 	if err != nil {
 		return model.Event{}, err
 	}
-	if _, err := s.writableCalendar(ctx, e.CalendarID); err != nil {
+	cal, err := s.writableCalendar(ctx, e.CalendarID)
+	if err != nil {
 		return model.Event{}, err
 	}
 	if ch.CalendarID != nil {
@@ -95,7 +101,11 @@ func (s *Service) Update(ctx context.Context, id string, ch Changes, scope Scope
 		}
 		ch = rest // already there: just the other changes
 	}
-	if !e.IsInstance() { // one-off event, or a master addressed directly
+	ch.zone = cal.TimeZone
+	if e.IsMaster() { // a series addressed directly
+		return s.updateAll(ctx, e, ch)
+	}
+	if !e.IsInstance() {
 		if err := ch.apply(&e); err != nil {
 			return model.Event{}, err
 		}
@@ -174,12 +184,15 @@ func (s *Service) move(ctx context.Context, e model.Event, to string, rest Chang
 	return moved, err
 }
 
-// updateAll applies ch to the series master. Time changes made relative to
-// the instance are applied to the master as a shift.
+// updateAll applies ch to the series of inst (an occurrence, or the master).
+// Time changes made relative to inst are applied to the master as a shift.
 func (s *Service) updateAll(ctx context.Context, inst model.Event, ch Changes) (model.Event, error) {
-	master, err := s.store.GetEvent(ctx, s.account, inst.CalendarID, inst.SeriesID)
-	if err != nil {
-		return model.Event{}, err
+	master := inst
+	if inst.IsInstance() {
+		var err error
+		if master, err = s.store.GetEvent(ctx, s.account, inst.CalendarID, inst.SeriesID); err != nil {
+			return model.Event{}, err
+		}
 	}
 	moved := inst.Clone()
 	if err := ch.apply(&moved); err != nil {
@@ -188,12 +201,11 @@ func (s *Service) updateAll(ctx context.Context, inst model.Event, ch Changes) (
 	if err := ch.withoutTiming().apply(&master); err != nil {
 		return model.Event{}, err
 	}
-	master.AllDay = moved.AllDay
-	master.Start = master.Start.Add(moved.Start.Sub(inst.Start))
-	master.End = master.Start.Add(moved.Duration())
-	master.TimeZone = moved.TimeZone
-	if master.AllDay {
-		master.Start, master.End = dateOnly(master.Start), dateOnly(master.End)
+	if ch.Start != nil || ch.End != nil || ch.AllDay != nil { // else inst's own times (it may be an exception) don't matter
+		var err error
+		if master, err = recur.Shift(master, inst, moved); err != nil {
+			return model.Event{}, err
+		}
 	}
 	return master, s.store.InTx(ctx, func(tx *store.Store) error { return s.save(ctx, tx, master, store.OpPatch) })
 }
@@ -213,11 +225,18 @@ func (s *Service) updateFollowing(ctx context.Context, inst model.Event, ch Chan
 		return model.Event{}, err
 	}
 	next := recur.Instance(master, inst.OriginalStart) // the original slot, not a moved exception
-	if err := ch.apply(&next); err != nil {
+	moved := next.Clone()
+	if err := ch.apply(&moved); err != nil {
 		return model.Event{}, err
 	}
+	rest := next.Clone() // the occurrences from here on, as a series
+	rest.Recurrence = after
+	if rest, err = recur.Shift(rest, next, moved); err != nil {
+		return model.Event{}, err
+	}
+	next, next.Recurrence = moved, rest.Recurrence
 	next.ID, next.SeriesID, next.OriginalStart = model.NewEventID(), "", time.Time{}
-	next.Recurrence = after
+	next.SplitFrom = master.ID
 	master.Recurrence = before
 
 	return next, s.store.InTx(ctx, func(tx *store.Store) error {

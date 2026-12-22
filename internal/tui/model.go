@@ -212,12 +212,12 @@ func (m Model) window() (time.Time, time.Time) {
 	if m.selected.Before(from) {
 		from = m.selected
 	}
-	to := m.gridStart.AddDate(0, 0, gridDays)
+	to := model.AddDays(m.gridStart, gridDays)
 	if m.view == viewList { // only while it shows: the list may span up to 2 years
 		if m.listFrom.Before(from) {
 			from = m.listFrom
 		}
-		if end := m.listFrom.AddDate(0, 0, m.listSpan); end.After(to) {
+		if end := model.AddDays(m.listFrom, m.listSpan); end.After(to) {
 			to = end
 		}
 	}

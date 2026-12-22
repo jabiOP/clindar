@@ -79,3 +79,37 @@ func TestSortEventsIsByDayFirst(t *testing.T) {
 		t.Errorf("order = %s, %s; want meeting (Nov 16) then birthday (Nov 17)", events[0].Title, events[1].Title)
 	}
 }
+
+// In some countries the clock skips midnight when summer time starts: the day
+// begins at 01:00, and must still be one day of the grid, with its events.
+func TestDaysWithoutMidnight(t *testing.T) {
+	for zone, day := range map[string]time.Time{ // the day it happens in 2026
+		"America/Santiago": time.Date(2026, 9, 6, 0, 0, 0, 0, time.UTC),
+		"Africa/Cairo":     time.Date(2026, 4, 24, 0, 0, 0, 0, time.UTC),
+	} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Fatal(err)
+		}
+		before := day.AddDate(0, 0, -1)
+		events := []model.Event{
+			{ID: "all-day", AllDay: true, Start: day, End: day.AddDate(0, 0, 1)},
+			{ID: "next, early", Start: time.Date(2026, day.Month(), day.Day()+1, 0, 30, 0, 0, loc), End: time.Date(2026, day.Month(), day.Day()+1, 0, 45, 0, 0, loc)},
+		}
+
+		days := model.GroupByDay(events, time.Date(2026, before.Month(), before.Day(), 12, 0, 0, 0, loc), 4)
+
+		for i, want := range []string{"", "all-day", "next, early", ""} {
+			got := ""
+			for _, e := range days[i].Events {
+				got += e.ID
+			}
+			if days[i].Date.Day() != before.AddDate(0, 0, i).Day() || got != want {
+				t.Errorf("%s day %d = %v %q, want %q", zone, i, days[i].Date, got, want)
+			}
+		}
+		if h := days[2].Date.Hour(); h != 0 {
+			t.Errorf("%s: the day after starts at %d:00", zone, h)
+		}
+	}
+}

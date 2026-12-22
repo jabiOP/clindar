@@ -23,6 +23,9 @@ func ParseRepeat(spec string, start time.Time, allDay bool, until time.Time, cou
 		}
 		return nil, nil
 	}
+	if count < 0 {
+		return nil, fmt.Errorf("--count must be positive")
+	}
 	var parts []string
 	switch strings.ToLower(spec) {
 	case "daily":
@@ -46,6 +49,10 @@ func ParseRepeat(spec string, start time.Time, allDay bool, until time.Time, cou
 	case !until.IsZero() && count > 0:
 		return nil, fmt.Errorf("use --until or --count, not both")
 	case !until.IsZero():
+		if until = time.Date(until.Year(), until.Month(), until.Day(), 23, 59, 59, 0, until.Location()); until.Before(start) {
+			return nil, fmt.Errorf("--until is before the event starts")
+		}
+		parts = withoutPart(parts, "COUNT") // the flag replaces the rule's own limit
 		// Include the whole "until" day.
 		endOfDay := time.Date(until.Year(), until.Month(), until.Day(), 23, 59, 59, 0, until.Location())
 		if allDay {
@@ -53,7 +60,11 @@ func ParseRepeat(spec string, start time.Time, allDay bool, until time.Time, cou
 		}
 		parts = withPart(parts, "UNTIL", untilValue(endOfDay, allDay))
 	case count > 0:
-		parts = withPart(parts, "COUNT", strconv.Itoa(count))
+		parts = withPart(withoutPart(parts, "UNTIL"), "COUNT", strconv.Itoa(count))
+	}
+	_, hasUntil := partValue(parts, "UNTIL")
+	if _, hasCount := partValue(parts, "COUNT"); hasCount && hasUntil {
+		return nil, fmt.Errorf("invalid repeat rule %q: COUNT and UNTIL together", strings.Join(parts, ";"))
 	}
 	body := strings.Join(parts, ";")
 	if _, err := rrule.StrToROption(body); err != nil {

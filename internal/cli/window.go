@@ -17,7 +17,7 @@ type window struct {
 // days is how many calendar days the window touches (for pretty grouping).
 func (w window) days() int {
 	n := 0
-	for d := model.StartOfDay(w.from); d.Before(w.to); d = d.AddDate(0, 0, 1) {
+	for d := model.StartOfDay(w.from); d.Before(w.to); d = model.AddDays(d, 1) {
 		n++
 	}
 	return n
@@ -47,7 +47,7 @@ func agendaWindow(now time.Time, f windowFlags, dates timeparse.Parser) (window,
 		if f.from != "" || f.to != "" || f.days != 0 {
 			return window{}, fmt.Errorf("--today can't be combined with other range flags")
 		}
-		return window{from: today, to: today.AddDate(0, 0, 1)}, nil
+		return window{from: today, to: model.AddDays(today, 1)}, nil
 	}
 	if f.to != "" && f.days != 0 {
 		return window{}, fmt.Errorf("use --to or --days, not both")
@@ -66,7 +66,7 @@ func agendaWindow(now time.Time, f windowFlags, dates timeparse.Parser) (window,
 			return window{}, fmt.Errorf("--to: %w", err)
 		}
 		if dateOnly {
-			t = t.AddDate(0, 0, 1)
+			t = model.AddDays(t, 1)
 		}
 		if !t.After(from) {
 			return window{}, fmt.Errorf("--to must be after --from")
@@ -80,5 +80,5 @@ func agendaWindow(now time.Time, f windowFlags, dates timeparse.Parser) (window,
 	if days < 0 {
 		return window{}, fmt.Errorf("--days must be positive")
 	}
-	return window{from: from, to: model.StartOfDay(from).AddDate(0, 0, days)}, nil
+	return window{from: from, to: model.AddDays(from, days)}, nil
 }

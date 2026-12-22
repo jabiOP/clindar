@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jabiOP/clindar/internal/model"
 	"github.com/jabiOP/clindar/internal/recur"
 	"github.com/jabiOP/clindar/internal/timeparse"
 )
@@ -93,11 +94,11 @@ scan:
 		}
 		r.Span = timeparse.Span{Start: s, End: e}
 	case dur > 0 && dur%(24*time.Hour) == 0:
-		r.Span = timeparse.Span{Start: day(from), End: day(from).AddDate(0, 0, int(dur/(24*time.Hour))), AllDay: true}
+		r.Span = timeparse.Span{Start: day(from), End: model.AddDays(from, int(dur/(24*time.Hour))), AllDay: true}
 	case dur > 0:
 		return r, errors.New("a duration needs a start time, e.g. \"Nap 14:00 30m\"")
 	default:
-		r.Span = timeparse.Span{Start: day(from), End: day(to).AddDate(0, 0, 1), AllDay: true}
+		r.Span = timeparse.Span{Start: day(from), End: model.AddDays(to, 1), AllDay: true}
 	}
 	if repeat != "" {
 		rec, err := recur.ParseRepeat(repeat, r.Span.Start, r.Span.AllDay, time.Time{}, 0)
@@ -105,6 +106,14 @@ scan:
 			return r, err
 		}
 		r.Recurrence = rec
+		s := &r.Span // "weekdays" on a Saturday starts on Monday
+		first, ok, err := recur.FirstStart(model.Event{Start: s.Start, End: s.End, Recurrence: rec})
+		if err != nil || !ok {
+			return r, errors.Join(errors.New("the repeat rule gives no occurrences"), err)
+		}
+		if n := int(day(first).Sub(day(s.Start)).Round(24*time.Hour) / (24 * time.Hour)); n > 0 {
+			s.Start, s.End = s.Start.AddDate(0, 0, n), s.End.AddDate(0, 0, n)
+		}
 	}
 	return r, nil
 }
@@ -117,13 +126,16 @@ func (r Result) Preview() string {
 	s := r.Span
 	var out string
 	switch {
-	case s.AllDay && s.End.After(s.Start.AddDate(0, 0, 1)):
-		out = s.Start.Format("Mon 02 Jan") + " – " + s.End.AddDate(0, 0, -1).Format("Mon 02 Jan") + ", all day"
+	case s.AllDay && s.End.After(model.AddDays(s.Start, 1)):
+		out = s.Start.Format("Mon 02 Jan") + " – " + model.AddDays(s.End, -1).Format("Mon 02 Jan") + ", all day"
 	case s.AllDay:
 		out = s.Start.Format("Mon 02 Jan") + ", all day"
 	default:
 		out = s.Start.Format("Mon 02 Jan, 15:04") + "–" + s.End.Format("15:04")
-		if day(s.End) != day(s.Start) && !s.End.Equal(day(s.End)) {
+		switch next := model.AddDays(s.Start, 1); {
+		case s.End.After(model.AddDays(next, 1)):
+			out = s.Start.Format("Mon 02 Jan, 15:04") + " – " + s.End.Format("Mon 02 Jan, 15:04")
+		case s.End.After(next):
 			out += " (next day)"
 		}
 	}
@@ -133,9 +145,7 @@ func (r Result) Preview() string {
 	return out
 }
 
-func day(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
-}
+func day(t time.Time) time.Time { return model.StartOfDay(t) }
 
 func isDuration(w string) bool { _, err := timeparse.ParseDuration(w); return err == nil }
 func isClock(w string) bool    { _, _, ok := timeparse.ParseClock(w); return ok }

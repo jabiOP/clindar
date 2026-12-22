@@ -39,7 +39,7 @@ func renderGrid(g gridView) (string, hitMap) {
 	b.WriteString(headerStyle.Render(g.selected.Format("January 2006")) + "\n")
 	var names []string
 	for i := range 7 {
-		names = append(names, fit(g.start.AddDate(0, 0, i).Format("Mon"), colW))
+		names = append(names, fit(model.AddDays(g.start, i).Format("Mon"), colW))
 	}
 	b.WriteString(dimStyle.Render(strings.Join(names, "")) + "\n")
 	var hits hitMap
@@ -193,5 +193,5 @@ func eventLabel(e model.Event, loc *time.Location) string {
 func weekStart(t time.Time, first time.Weekday) time.Time {
 	d := model.StartOfDay(t)
 	back := (int(d.Weekday()) - int(first) + 7) % 7
-	return d.AddDate(0, 0, -back)
+	return model.AddDays(d, -back)
 }

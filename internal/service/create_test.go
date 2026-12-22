@@ -86,3 +86,21 @@ func TestCreateRejects(t *testing.T) {
 		})
 	}
 }
+
+// "Weekdays" from a Saturday starts on Monday: Google would add an occurrence
+// on the Saturday, and clindar wouldn't show it.
+func TestCreateSeriesStartsOnADayOfItsRule(t *testing.T) {
+	e := newEnv(t)
+	d := service.Draft{Title: "Standup", Start: e.at(14, 9, 0), End: e.at(14, 9, 30),
+		Recurrence: []string{"RRULE:FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR"}}
+
+	got, err := e.svc.Create(e.ctx, d)
+
+	if err != nil || !got.Start.Equal(e.at(16, 9, 0)) || got.Duration() != 30*time.Minute {
+		t.Errorf("created %v +%v, %v; want Mon Nov 16 09:00 +30m", got.Start, got.Duration(), err)
+	}
+	d.Recurrence = []string{"RRULE:FREQ=DAILY;UNTIL=20261101T000000Z"}
+	if _, err := e.svc.Create(e.ctx, d); !errors.Is(err, service.ErrInvalidEvent) {
+		t.Errorf("a series with no occurrences: err = %v, want ErrInvalidEvent", err)
+	}
+}

@@ -27,6 +27,9 @@ func TestParseSpan(t *testing.T) {
 		{name: "date only is all-day", at: "fri", wantStart: d(13, 0, 0), wantEnd: d(14, 0, 0), wantAllDay: true},
 		{name: "all-day end inclusive", at: "fri", end: "sun", wantStart: d(13, 0, 0), wantEnd: d(16, 0, 0), wantAllDay: true},
 		{name: "end before start", at: "fri 14:00", end: "13:00", wantErr: true},
+		{name: "all-day duration counts days, not hours", at: "2026-11-01", dur: "2d", wantStart: d(1, 0, 0), wantEnd: d(3, 0, 0), wantAllDay: true}, // Nov 1 is 25 hours long
+		{name: "all-day duration in hours", at: "fri", dur: "36h", wantErr: true},
+		{name: "a duration too long to count", at: "fri 14:00", dur: "99999999w", wantErr: true},
 		{name: "missing at", wantErr: true},
 		{name: "end and dur", at: "fri", end: "sat", dur: "1d", wantErr: true},
 	}

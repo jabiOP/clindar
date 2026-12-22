@@ -110,3 +110,19 @@ func TestParseTimeSlashDates(t *testing.T) {
 		})
 	}
 }
+
+// In Chile the clock skips midnight when summer time starts: that day must
+// still be a date one can name, and be itself, not the evening before.
+func TestDateWithoutMidnight(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 9, 5, 10, 0, 0, 0, loc) // Saturday
+	for _, in := range []string{"2026-09-06", "6/9", "sun", "tomorrow", "+1d"} {
+		got, dateOnly, err := timeparse.ParseTime(in, now)
+		if err != nil || !dateOnly || got.Day() != 6 {
+			t.Errorf("ParseTime(%q) = %v, %v, %v; want 6 September", in, got, dateOnly, err)
+		}
+	}
+}

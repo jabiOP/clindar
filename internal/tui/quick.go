@@ -8,6 +8,7 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/jabiOP/clindar/internal/model"
 	"github.com/jabiOP/clindar/internal/quickadd"
 	"github.com/jabiOP/clindar/internal/service"
 	"github.com/jabiOP/clindar/internal/timeparse"
@@ -35,7 +36,7 @@ func (m Model) quickKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		r, err := m.parseQuick()
 		if err != nil {
 			r = quickadd.Result{Title: strings.TrimSpace(m.quick.Value()),
-				Span: timeparse.Span{Start: m.quickDef.From, End: m.quickDef.To.AddDate(0, 0, 1), AllDay: true}}
+				Span: timeparse.Span{Start: m.quickDef.From, End: model.AddDays(m.quickDef.To, 1), AllDay: true}}
 		}
 		m.form, m.mode = m.formFromQuick(r), modeForm
 		return m, nil
@@ -66,7 +67,7 @@ func (m Model) quickPopup() modal {
 	switch {
 	case strings.TrimSpace(m.quick.Value()) == "":
 		md.text(dimStyle.Render("→ " + quickadd.Result{Span: timeparse.Span{Start: m.quickDef.From,
-			End: m.quickDef.To.AddDate(0, 0, 1), AllDay: true}}.Preview() + " · type a title"))
+			End: model.AddDays(m.quickDef.To, 1), AllDay: true}}.Preview() + " · type a title"))
 	case err != nil:
 		md.text(errorStyle.Render("? " + err.Error()))
 	default:
@@ -87,7 +88,7 @@ func (m Model) formFromQuick(r quickadd.Result) form {
 	f = f.setText(fTitle, r.Title)
 	if r.Span.AllDay {
 		date := r.Span.Start.Format(layout)
-		if last := r.Span.End.AddDate(0, 0, -1); last.After(r.Span.Start) {
+		if last := model.AddDays(r.Span.End, -1); last.After(r.Span.Start) {
 			date += "-" + last.Format(layout) // the inclusive last day
 		}
 		f = f.setText(fDate, date).setChoice(fAllDay, "yes")

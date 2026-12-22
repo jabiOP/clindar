@@ -2,6 +2,7 @@ package service_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -131,5 +132,91 @@ func TestUpdateColor(t *testing.T) {
 	}
 	if ops := e.ops(); len(ops) != 1 || ops[0].Kind != store.OpPatch || ops[0].Payload.ColorID != "4" {
 		t.Errorf("ops = %+v, want one patch carrying ColorID 4", ops)
+	}
+}
+
+// Dragging an occurrence to another day with scope "all" or "following" moves
+// the weekday the rule names: before, the series stayed where it was.
+func TestMoveSeriesToAnotherWeekday(t *testing.T) {
+	for _, scope := range []service.Scope{service.ScopeAll, service.ScopeFollowing} {
+		t.Run(string(scope), func(t *testing.T) {
+			e := newEnv(t)
+			e.series()
+			id := model.InstanceID("std", e.at(16, 9, 0), false)
+
+			if _, err := e.svc.Update(e.ctx, id, service.Changes{Start: ptr(e.at(18, 10, 0))}, scope); err != nil {
+				t.Fatal(err)
+			}
+
+			before, moved := "09:00 Standup", "" // Mon 9, Wed 11
+			if scope == service.ScopeAll {
+				before, moved = moved, "10:00 Standup"
+			}
+			for day, want := range map[int]string{9: before, 11: moved, 16: "", 18: "10:00 Standup", 23: "", 25: "10:00 Standup"} {
+				if got := strings.Join(e.titlesOn(day), ","); got != want {
+					t.Errorf("Nov %d = %q, want %q", day, got, want)
+				}
+			}
+		})
+	}
+}
+
+// An occurrence with its own length must not give it to the whole series when
+// something else is changed for all.
+func TestUpdateAllFromAnExceptionKeepsTheSeriesTimes(t *testing.T) {
+	e := newEnv(t)
+	e.series()
+	id := model.InstanceID("std", e.at(16, 9, 0), false)
+	if _, err := e.svc.Update(e.ctx, id, service.Changes{Start: ptr(e.at(17, 14, 0)), End: ptr(e.at(17, 16, 0))}, service.ScopeThis); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := e.svc.Update(e.ctx, id, service.Changes{Title: ptr("Daily")}, service.ScopeAll)
+
+	if err != nil || got.Duration() != 15*time.Minute || !got.Start.Equal(e.at(2, 9, 0)) {
+		t.Errorf("series = %v +%v, %v; want Nov 2 09:00 +15m", got.Start, got.Duration(), err)
+	}
+}
+
+func TestSeriesMadeAllDayKeepsItsDays(t *testing.T) {
+	e := newEnv(t)
+	e.series()
+	id := model.InstanceID("std", e.at(16, 9, 0), false)
+
+	got, err := e.svc.Update(e.ctx, id, service.Changes{AllDay: ptr(true), Start: ptr(e.at(16, 0, 0))}, service.ScopeAll)
+
+	if err != nil || got.Start.Format(time.DateOnly) != "2026-11-02" || got.Duration() != 24*time.Hour {
+		t.Errorf("series = %v +%v, %v; want all-day on Nov 2", got.Start, got.Duration(), err)
+	}
+}
+
+// Google needs a zone for a recurring event; an all-day one has none to keep.
+func TestAllDayMadeTimedGetsTheCalendarsZone(t *testing.T) {
+	e := newEnv(t)
+	e.put(testutil.AllDay("a", "Trip", 2026, 11, 16, 1))
+	start := time.Date(2026, 11, 16, 9, 0, 0, 0, time.Local) // as typed
+
+	got, err := e.svc.Update(e.ctx, "a", service.Changes{AllDay: ptr(false), Start: &start}, service.ScopeNone)
+
+	if err != nil || got.TimeZone != "America/New_York" {
+		t.Errorf("TimeZone = %q, %v; want the calendar's", got.TimeZone, err)
+	}
+}
+
+// Guests taken off the list hear about it, and a later edit doesn't undo that.
+func TestRemovedGuestsAreTold(t *testing.T) {
+	e := newEnv(t)
+	ev := testutil.Timed("e1", "Lunch", e.at(16, 13, 0), time.Hour)
+	ev.Attendees = []model.Attendee{{Email: "sam@example.com"}}
+	e.put(ev)
+
+	for _, ch := range []service.Changes{{Invite: &[]string{""}}, {Title: ptr("Lunch alone")}} {
+		got, err := e.svc.Update(e.ctx, "e1", ch, service.ScopeNone)
+		if err != nil || len(got.Attendees) != 0 {
+			t.Fatalf("attendees = %v, %v", got.Attendees, err)
+		}
+		if ops := e.ops(); len(ops) != 1 || ops[0].SendUpdates != "all" {
+			t.Errorf("ops = %+v, want one that tells the guests", ops)
+		}
 	}
 }

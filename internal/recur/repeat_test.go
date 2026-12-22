@@ -57,3 +57,27 @@ func TestParseRepeat(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRepeatLimits(t *testing.T) {
+	start := time.Date(2026, 11, 16, 9, 0, 0, 0, time.UTC)
+	for name, tt := range map[string]struct {
+		spec  string
+		until time.Time
+		count int
+		want  string // "" = an error
+	}{
+		"negative count":            {"daily", time.Time{}, -3, ""},
+		"until before the start":    {"daily", start.AddDate(0, -1, 0), 0, ""},
+		"until on the first day":    {"daily", start, 0, "RRULE:FREQ=DAILY;UNTIL=20261116T235959Z"},
+		"both limits in the rule":   {"FREQ=DAILY;COUNT=3;UNTIL=20261201T000000Z", time.Time{}, 0, ""},
+		"until replaces the rule's": {"FREQ=DAILY;COUNT=3", start.AddDate(0, 0, 1), 0, "RRULE:FREQ=DAILY;UNTIL=20261117T235959Z"},
+		"count replaces the rule's": {"FREQ=DAILY;UNTIL=20261201T000000Z", time.Time{}, 3, "RRULE:FREQ=DAILY;COUNT=3"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := recur.ParseRepeat(tt.spec, start, false, tt.until, tt.count)
+			if (err != nil) != (tt.want == "") || (tt.want != "" && !equal(got, []string{tt.want})) {
+				t.Errorf("ParseRepeat = %v, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}

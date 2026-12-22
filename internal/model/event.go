@@ -69,6 +69,9 @@ type Event struct {
 	LabelID      string `json:"label_id,omitempty"`
 	LabelChanged bool   `json:"label_changed,omitempty"`
 	MeetLink     string `json:"meet_link,omitempty"` // Google Meet URL (read-only: never sent back)
+	// SplitFrom, on a series that a "this and following" edit made and Google
+	// doesn't have yet, is the series it continues: one is wrong without the other.
+	SplitFrom string `json:"split_from,omitempty"`
 }
 
 func (e Event) IsMaster() bool          { return len(e.Recurrence) > 0 }
@@ -97,14 +100,27 @@ func (e Event) Overlaps(from, to time.Time) bool {
 }
 
 // civilMidnight takes t's calendar date (in t's own location) and returns
-// midnight of that date in loc.
+// midnight of that date in loc. Where the clock skips midnight (Chile, Cuba,
+// Egypt, Lebanon change to summer time then), it is the first hour of the day:
+// time.Date may give 23:00 the day before.
 func civilMidnight(t time.Time, loc *time.Location) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, loc)
+	day := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	if day.Day() != d {
+		day = day.Add(time.Hour)
+	}
+	return day
 }
 
 // StartOfDay returns local midnight of the day containing t.
 func StartOfDay(t time.Time) time.Time { return civilMidnight(t, t.Location()) }
+
+// AddDays returns the start of the day n days after t's. Not t.AddDate: from a
+// day that starts at 01:00 (see civilMidnight) it would stay at 01:00.
+func AddDays(t time.Time, n int) time.Time {
+	y, m, d := t.Date()
+	return StartOfDay(time.Date(y, m, d+n, 12, 0, 0, 0, t.Location()))
+}
 
 // Clone returns a deep copy. Always Clone before modifying an Event you didn't create.
 func (e Event) Clone() Event {

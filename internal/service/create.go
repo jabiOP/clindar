@@ -2,11 +2,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/jabiOP/clindar/internal/model"
+	"github.com/jabiOP/clindar/internal/recur"
 	"github.com/jabiOP/clindar/internal/store"
 )
 
@@ -66,18 +68,34 @@ func (s *Service) Create(ctx context.Context, d Draft) (model.Event, error) {
 	if err := validate(e); err != nil {
 		return model.Event{}, err
 	}
+	if e.IsMaster() { // Google counts the start as an occurrence even on a day the rule skips
+		first, ok, err := recur.FirstStart(e)
+		if err != nil {
+			return model.Event{}, err
+		}
+		if !ok {
+			return model.Event{}, fmt.Errorf("%w: the repeat rule gives no occurrences", ErrInvalidEvent)
+		}
+		e.Start, e.End = first, first.Add(e.Duration())
+	}
 	err = s.store.InTx(ctx, func(tx *store.Store) error { return s.save(ctx, tx, e, store.OpInsert) })
 	return e, err
 }
 
 // save writes e locally and queues it for Google, in the caller's transaction.
 func (s *Service) save(ctx context.Context, tx *store.Store, e model.Event, kind store.OpKind) error {
+	updates := s.updatesFor(e)
+	if old, err := tx.GetEvent(ctx, e.AccountID, e.CalendarID, e.ID); err == nil && len(old.Attendees) > 0 {
+		updates = s.updatesFor(old) // guests just removed must hear of it too
+	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
+		return err
+	}
 	if err := tx.PutEvent(ctx, e); err != nil {
 		return err
 	}
 	return tx.Enqueue(ctx, store.Op{
 		AccountID: e.AccountID, CalendarID: e.CalendarID, EventID: e.ID,
-		Kind: kind, Payload: e, IfMatch: e.ETag, SendUpdates: s.updatesFor(e), CreatedAt: s.now(),
+		Kind: kind, Payload: e, IfMatch: e.ETag, SendUpdates: updates, CreatedAt: s.now(),
 	})
 }
 
@@ -125,6 +143,7 @@ func setInvites(e *model.Event, emails []string) {
 	for _, a := range e.Attendees {
 		old[strings.ToLower(a.Email)] = a
 	}
+	seen := map[string]bool{}
 	var out []model.Attendee
 	for _, a := range e.Attendees {
 		if a.Self || a.Organizer {
@@ -134,6 +153,10 @@ func setInvites(e *model.Event, emails []string) {
 	for _, email := range emails {
 		email = strings.TrimSpace(email)
 		key := strings.ToLower(email)
+		if email == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
 		if a, ok := old[key]; ok && (a.Self || a.Organizer) {
 			continue // already kept above
 		} else if ok {

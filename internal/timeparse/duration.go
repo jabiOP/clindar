@@ -4,6 +4,7 @@ package timeparse
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -38,6 +39,9 @@ func ParseDuration(input string) (time.Duration, error) {
 		n, err := strconv.Atoi(s[:i])
 		if err != nil {
 			return 0, fmt.Errorf("invalid duration %q: %w", input, err)
+		}
+		if n > int((math.MaxInt64-total)/unit) {
+			return 0, fmt.Errorf("invalid duration %q: too long", input)
 		}
 		total += time.Duration(n) * unit
 		s = s[i+1:]

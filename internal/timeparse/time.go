@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jabiOP/clindar/internal/model"
 )
 
 var weekdays = map[string]time.Weekday{
@@ -89,32 +91,32 @@ func relative(s string, now time.Time, input string) (time.Time, bool, error) {
 // parseDate understands today/tomorrow/yesterday, weekday names, +Nd/+Nw,
 // YYYY-MM-DD, and slash dates (D/M, DD/MM/YYYY; month first with MDY).
 func (p Parser) parseDate(s string, now time.Time) (time.Time, bool) {
-	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location())
+	today := model.StartOfDay(now)
 	switch s {
 	case "today":
 		return today, true
 	case "tomorrow":
-		return today.AddDate(0, 0, 1), true
+		return model.AddDays(today, 1), true
 	case "yesterday":
-		return today.AddDate(0, 0, -1), true
+		return model.AddDays(today, -1), true
 	}
 	if wd, ok := weekdays[s]; ok {
 		ahead := (int(wd) - int(today.Weekday()) + 7) % 7
-		return today.AddDate(0, 0, ahead), true
+		return model.AddDays(today, ahead), true
 	}
 	if len(s) >= 3 && s[0] == '+' {
 		n, err := strconv.Atoi(s[1 : len(s)-1])
 		if err == nil && n >= 0 {
 			switch s[len(s)-1] {
 			case 'd':
-				return today.AddDate(0, 0, n), true
+				return model.AddDays(today, n), true
 			case 'w':
-				return today.AddDate(0, 0, 7*n), true
+				return model.AddDays(today, 7*n), true
 			}
 		}
 	}
-	if d, err := time.ParseInLocation("2006-01-02", s, now.Location()); err == nil {
-		return d, true
+	if d, err := time.ParseInLocation("2006-01-02 15", s+" 12", now.Location()); err == nil { // noon exists every day
+		return model.StartOfDay(d), true
 	}
 	return p.slashDate(s, today)
 }
@@ -142,7 +144,7 @@ func (p Parser) slashDate(s string, today time.Time) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	at := func(y int) (time.Time, bool) {
-		d := time.Date(y, time.Month(month), day, 0, 0, 0, 0, today.Location())
+		d := model.StartOfDay(time.Date(y, time.Month(month), day, 12, 0, 0, 0, today.Location()))
 		return d, d.Day() == day // false for 31/11: Go rolls it over to 1 Dec
 	}
 	if len(parts) == 3 {

@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jabiOP/clindar/internal/model"
 )
 
 var months = map[string]time.Month{
@@ -21,7 +23,7 @@ var months = map[string]time.Month{
 // day number (the next such day, today included). Times are refused.
 func (p Parser) ParseDay(input string, now time.Time) (time.Time, error) {
 	s := strings.ToLower(strings.TrimSpace(input))
-	today := startOfDay(now)
+	today := model.StartOfDay(now)
 	if d, ok := p.parseDate(s, now); ok {
 		return d, nil
 	}
@@ -30,12 +32,12 @@ func (p Parser) ParseDay(input string, now time.Time) (time.Time, error) {
 		if m < today.Month() {
 			y++
 		}
-		return time.Date(y, m, 1, 0, 0, 0, 0, now.Location()), nil
+		return model.StartOfDay(time.Date(y, m, 1, 12, 0, 0, 0, now.Location())), nil
 	}
 	if n, err := strconv.Atoi(s); err == nil && n >= 1 && n <= 31 {
 		for i := range 12 { // the next month that has a day n, starting with this one
-			first := time.Date(today.Year(), today.Month()+time.Month(i), 1, 0, 0, 0, 0, now.Location())
-			if d := first.AddDate(0, 0, n-1); d.Month() == first.Month() && !d.Before(today) {
+			first := time.Date(today.Year(), today.Month()+time.Month(i), 1, 12, 0, 0, 0, now.Location())
+			if d := model.AddDays(first, n-1); d.Month() == first.Month() && !d.Before(today) {
 				return d, nil
 			}
 		}

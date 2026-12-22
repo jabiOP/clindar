@@ -74,3 +74,17 @@ func TestSplitAtErrors(t *testing.T) {
 		t.Errorf("split at non-slot: err = %v, want ErrNoSuchInstance", err)
 	}
 }
+
+// An extra date belongs to the half it falls in: copied to both, the
+// occurrences after a split would show twice.
+func TestSplitAtSharesOutExtraDates(t *testing.T) {
+	ny := testutil.NY(t)
+	m := weeklyStandup(t, "RRULE:FREQ=WEEKLY;BYDAY=MO")
+	m.Recurrence = append(m.Recurrence, "RDATE;TZID=America/New_York:20261105T090000,20261119T090000")
+
+	before, after, err := recur.SplitAt(m, time.Date(2026, 11, 16, 9, 0, 0, 0, ny))
+
+	if err != nil || !equal(before[1:], []string{"RDATE:20261105T140000Z"}) || !equal(after[1:], []string{"RDATE:20261119T140000Z"}) {
+		t.Errorf("SplitAt = %v, %v, %v", before, after, err)
+	}
+}

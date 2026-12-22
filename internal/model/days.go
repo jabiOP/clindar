@@ -42,8 +42,7 @@ func GroupByDay(events []Event, from time.Time, n int) []Day {
 	start := StartOfDay(from)
 	days := make([]Day, n)
 	for i := range days {
-		d := start.AddDate(0, 0, i) // AddDate, not Add(24h): DST days aren't 24h long
-		next := d.AddDate(0, 0, 1)
+		d, next := AddDays(start, i), AddDays(start, i+1)
 		days[i].Date = d
 		for _, e := range events {
 			if e.Overlaps(d, next) {

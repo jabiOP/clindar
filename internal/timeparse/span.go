@@ -3,6 +3,8 @@ package timeparse
 import (
 	"fmt"
 	"time"
+
+	"github.com/jabiOP/clindar/internal/model"
 )
 
 // Span is an event's timing as typed by a user: the result of interpreting
@@ -33,7 +35,7 @@ func (p Parser) ParseSpan(now time.Time, at, end, dur string, allDayFlag bool) (
 	}
 	t := Span{Start: start, AllDay: allDayFlag || dateOnly}
 	if t.AllDay {
-		t.Start = startOfDay(start)
+		t.Start = model.StartOfDay(start)
 	}
 	switch {
 	case end != "":
@@ -42,7 +44,7 @@ func (p Parser) ParseSpan(now time.Time, at, end, dur string, allDayFlag bool) (
 			return Span{}, fmt.Errorf("end: %w", err)
 		}
 		if t.AllDay {
-			e = startOfDay(e).AddDate(0, 0, 1) // inclusive last day → exclusive end
+			e = model.AddDays(e, 1) // inclusive last day → exclusive end
 		}
 		t.End = e
 	case dur != "":
@@ -50,9 +52,11 @@ func (p Parser) ParseSpan(now time.Time, at, end, dur string, allDayFlag bool) (
 		if err != nil {
 			return Span{}, fmt.Errorf("duration: %w", err)
 		}
-		t.End = t.Start.Add(d)
+		if t.End, err = End(t.Start, d, t.AllDay); err != nil {
+			return Span{}, fmt.Errorf("duration: %w", err)
+		}
 	case t.AllDay:
-		t.End = t.Start.AddDate(0, 0, 1)
+		t.End = model.AddDays(t.Start, 1)
 	default:
 		t.End = t.Start.Add(time.Hour)
 	}
@@ -62,6 +66,14 @@ func (p Parser) ParseSpan(now time.Time, at, end, dur string, allDayFlag bool) (
 	return t, nil
 }
 
-func startOfDay(t time.Time) time.Time {
-	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+// End is when an event of duration d ends. An all-day event's is counted in
+// days, not hours: a day the clocks change on is 23 or 25 hours long.
+func End(start time.Time, d time.Duration, allDay bool) (time.Time, error) {
+	if !allDay {
+		return start.Add(d), nil
+	}
+	if d%(24*time.Hour) != 0 {
+		return time.Time{}, fmt.Errorf("an all-day event lasts whole days (e.g. 2d)")
+	}
+	return model.AddDays(start, int(d/(24*time.Hour))), nil
 }

@@ -26,22 +26,28 @@ func dragChanges(e model.Event, p part, from, to time.Time, loc *time.Location) 
 	oldStart, oldEnd := e.Span(loc)
 	start, end := oldStart, oldEnd
 	first, last := eventDays(e, loc)
+	plus := func(t time.Time, n int) time.Time { // keeps the clock time
+		if e.AllDay {
+			return model.AddDays(t, n)
+		}
+		return t.AddDate(0, 0, n)
+	}
 	switch p {
 	case partBody:
 		n := daysBetween(from, to)
-		start, end = start.AddDate(0, 0, n), end.AddDate(0, 0, n)
+		start, end = plus(start, n), plus(end, n)
 	case partEnd:
 		newLast := to
 		if newLast.Before(first) {
 			newLast = first // clamp: a one-day event, never flipped around
 		}
-		end = end.AddDate(0, 0, daysBetween(last, newLast))
+		end = plus(end, daysBetween(last, newLast))
 	case partStart:
 		newFirst := to
 		if newFirst.After(last) {
 			newFirst = last
 		}
-		start = start.AddDate(0, 0, daysBetween(first, newFirst))
+		start = plus(start, daysBetween(first, newFirst))
 	}
 	switch {
 	case start.Equal(oldStart) && end.Equal(oldEnd):

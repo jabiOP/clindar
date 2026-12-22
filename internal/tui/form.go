@@ -324,7 +324,7 @@ func editEventForm(e model.Event, loc *time.Location, cals []model.Calendar, dat
 	if e.AllDay {
 		f = f.setChoice(fAllDay, "yes")
 		date := start.Format(layout)
-		if last := end.AddDate(0, 0, -1); last.After(start) {
+		if last := model.AddDays(end, -1); last.After(start) {
 			date += "-" + last.Format(layout)
 		}
 		f = f.setText(fDate, date)
@@ -334,7 +334,7 @@ func editEventForm(e model.Event, loc *time.Location, cals []model.Calendar, dat
 		// the start" (span reads it that way), so only longer spans need a date.
 		clock := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
 		sameDay := model.StartOfDay(end).Equal(model.StartOfDay(start))
-		nextDay := model.StartOfDay(end).Equal(model.StartOfDay(start).AddDate(0, 0, 1)) && clock(end) <= clock(start)
+		nextDay := model.StartOfDay(end).Equal(model.AddDays(start, 1)) && clock(end) <= clock(start)
 		endText := end.Format(layout + " 15:04")
 		if sameDay || nextDay {
 			endText = end.Format("15:04")
@@ -486,7 +486,7 @@ func (f form) span(now time.Time) (timeparse.Span, error) {
 		from, to = d, d
 	}
 	if f.value(fAllDay) == "yes" {
-		return timeparse.Span{Start: from, End: to.AddDate(0, 0, 1), AllDay: true}, nil
+		return timeparse.Span{Start: from, End: model.AddDays(to, 1), AllDay: true}, nil
 	}
 	if isRange {
 		return timeparse.Span{}, fieldError{fDate, "a date range is all-day: set All-day to yes, or give one date"}
