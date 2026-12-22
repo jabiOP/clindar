@@ -122,11 +122,12 @@ func (p picker) Update(k tea.KeyMsg) (picker, pickEvent, int) {
 		p.chosen, p.open, p.filter, p.filtering = vis[p.cursor], false, "", false
 		return p, pickChanged, p.chosen
 	case s == "backspace" && p.filter != "":
-		p.filter = p.filter[:len(p.filter)-1]
+		r := []rune(p.filter)
+		p.filter = string(r[:len(r)-1])
 		p.cursor = 0
-	case s == "/":
+	case s == "/" && !p.filtering:
 		p.filtering = true
-	case k.Type == tea.KeyRunes && (p.filtering || !p.checklist):
+	case k.Type == tea.KeySpace && p.filtering, k.Type == tea.KeyRunes && (p.filtering || !p.checklist):
 		p.filtering, p.filter, p.cursor = true, p.filter+string(k.Runes), 0
 	}
 	return p, pickNothing, 0

@@ -330,16 +330,7 @@ func editEventForm(e model.Event, loc *time.Location, cals []model.Calendar, dat
 		f = f.setText(fDate, date)
 	} else {
 		f = f.setChoice(fAllDay, "no").setText(fDate, start.Format(layout)).setText(fStart, start.Format("15:04"))
-		// A bare time means "on the start's day, or the next day if it's not after
-		// the start" (span reads it that way), so only longer spans need a date.
-		clock := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
-		sameDay := model.StartOfDay(end).Equal(model.StartOfDay(start))
-		nextDay := model.StartOfDay(end).Equal(model.AddDays(start, 1)) && clock(end) <= clock(start)
-		endText := end.Format(layout + " 15:04")
-		if sameDay || nextDay {
-			endText = end.Format("15:04")
-		}
-		f = f.setText(fEnd, endText)
+		f = f.setText(fEnd, f.endText(start, end))
 	}
 	var emails []string
 	for _, a := range e.Attendees {
@@ -348,6 +339,19 @@ func editEventForm(e model.Event, loc *time.Location, cals []model.Calendar, dat
 		}
 	}
 	return f.setText(fInvite, strings.Join(emails, ", ")).remember()
+}
+
+// endText writes a timed event's end for the End field. A bare time means "on
+// the start's day, or the next day if it's not after the start" (span reads it
+// that way), so only longer events need a date.
+func (f form) endText(start, end time.Time) string {
+	clock := func(t time.Time) int { return t.Hour()*60 + t.Minute() }
+	sameDay := model.StartOfDay(end).Equal(model.StartOfDay(start))
+	nextDay := model.StartOfDay(end).Equal(model.AddDays(start, 1)) && clock(end) <= clock(start)
+	if sameDay || nextDay {
+		return end.Format("15:04")
+	}
+	return end.Format(f.dateLayout() + " 15:04")
 }
 
 // whyNoMove is the short reason shown after a locked Calendar picker.
@@ -511,6 +515,9 @@ func (f form) span(now time.Time) (timeparse.Span, error) {
 		if err != nil {
 			return timeparse.Span{}, fieldError{fEnd, "not a time (try 16:30, or 21/11 02:00)"}
 		}
+		if _, _, bare := timeparse.ParseClock(end); !bare && !e.After(start) {
+			return timeparse.Span{}, fieldError{fEnd, "it ends before it starts"}
+		}
 		if !e.After(start) {
 			e = e.AddDate(0, 0, 1) // 22:00 → 01:00 ends the next day
 		}
@@ -567,6 +574,11 @@ func (f form) changes(now time.Time) (service.Changes, error) {
 		g := f
 		if g.changed(fDuration) && !g.changed(fEnd) {
 			g = g.setText(fEnd, "") // a new duration replaces the pre-filled end
+		}
+		if d, ok := f.dates.ParseDate(f.value(fDate), now); ok && f.changed(fDate) && !f.editing.AllDay && !f.changed(fEnd) && !f.changed(fDuration) {
+			start, end := f.editing.Span(now.Location()) // another day: an end on a later one moves along
+			n := daysBetween(model.StartOfDay(start), d)
+			g = g.setText(fEnd, f.endText(start.AddDate(0, 0, n), end.AddDate(0, 0, n)))
 		}
 		span, err := g.span(now)
 		if err != nil {

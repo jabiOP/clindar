@@ -39,6 +39,9 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if !m.deps.Mouse {
 		return m, nil
 	}
+	if m.mode != modeNormal { // something opened during a drag: letting go must not drop there
+		m.drag, m.span = dragState{}, spanDrag{}
+	}
 	_, hits := m.layout()
 	t, onSomething := hits.at(msg.X, msg.Y)
 	switch {
@@ -92,7 +95,16 @@ func (m Model) handleMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) press(t target, onSomething bool) (tea.Model, tea.Cmd) {
+	if m.pendingD { // a click after the first d: not a dd
+		m.pendingD, m.message = false, ""
+	}
+	if m.saving {
+		return m, nil
+	}
 	if m.mode != modeNormal {
+		if m.mode == modeForm && onSomething && t.key != "esc" { // clicking on in the form answers "Discard changes?"
+			m.form.confirmDiscard = false
+		}
 		switch {
 		case t.kind == targetKey && t.key == "delete" && m.mode == modeDetail: // [Delete]: a click asks first
 			return m.startDelete(m.detail, true)

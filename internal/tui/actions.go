@@ -66,10 +66,18 @@ func (m Model) scopeKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
+	if m.scopeFromForm { // back to the form until it's saved
+		m.mode = modeForm
+		cmd := m.save(m.afterScope(sc))
+		return m, cmd
+	}
 	return m, m.afterScope(sc)
 }
 
 func (m Model) formKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.saving {
+		return m, nil
+	}
 	if m.form.confirmDiscard { // Esc asked: Enter discards; anything else keeps editing
 		m.form.confirmDiscard = false
 		if k.Type == tea.KeyEnter {
@@ -104,10 +112,11 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 			m.form = m.form.showError(err)
 			return m, nil
 		}
-		return m, m.act("created "+d.Title, func(ctx context.Context, s *service.Service) error {
+		cmd := m.save(m.act("created "+d.Title, func(ctx context.Context, s *service.Service) error {
 			_, err := s.Create(ctx, d)
 			return err
-		})
+		}))
+		return m, cmd
 	}
 	ch, err := m.form.changes(now)
 	if err != nil {
@@ -116,7 +125,9 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 	}
 	next, cmd := m.applyChanges(*m.form.editing, ch)
 	nm := next.(Model)
-	nm.scopeFromForm = nm.mode == modeScope
+	if nm.scopeFromForm = nm.mode == modeScope; !nm.scopeFromForm {
+		cmd = nm.save(cmd)
+	}
 	return nm, cmd
 }
 

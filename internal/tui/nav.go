@@ -94,8 +94,8 @@ func (m Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.gotoInput.SetValue("")
 		return m, m.gotoInput.Focus()
 	case key.Matches(k, keys.Sync):
-		m.syncing = m.deps.Sync != nil
-		return m, m.syncCmd()
+		cmd := m.startSync()
+		return m, cmd
 	case key.Matches(k, keys.Add):
 		return m.openQuick(quickadd.Defaults{From: m.selected, To: m.selected})
 	case key.Matches(k, keys.ScrollDown, keys.ScrollUp) && m.view == viewList:
@@ -163,14 +163,8 @@ func (m Model) listKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key.Matches(k, keys.Open):
 		m.detail, m.mode = *current, modeDetail
-	case key.Matches(k, keys.Edit):
-		m.form = editEventForm(*current, m.loc(), m.calList, m.deps.Dates).withPalette(m.palette)
-		m.mode = modeForm
-		return m, nil
-	case key.Matches(k, keys.Delete):
-		return m.startDelete(*current, false)
-	case key.Matches(k, keys.RSVP):
-		return m.startRSVP(*current), nil
+	case key.Matches(k, keys.Edit, keys.Delete, keys.RSVP):
+		return m.eventAction(k, *current)
 	case key.Matches(k, keys.Color):
 		return m.startColor(*current), nil
 	}
@@ -240,7 +234,11 @@ func (m Model) prependList() (tea.Model, tea.Cmd) {
 		m.listAnchor = &refs[0]
 	}
 	m.listFrom, m.listSpan = model.AddDays(m.listFrom, -listStep), m.listSpan+listStep
-	return m, m.reloadIfNeeded()
+	cmd := m.reloadIfNeeded()
+	if cmd == nil { // those weeks are loaded already
+		m = m.landOnAnchor()
+	}
+	return m, cmd
 }
 
 // startDayMode enters event mode on the selected day: its events become

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/charmbracelet/bubbles/cursor"
@@ -17,6 +18,7 @@ import (
 
 	"github.com/jabiOP/clindar/internal/auth"
 	"github.com/jabiOP/clindar/internal/model"
+	"github.com/jabiOP/clindar/internal/output"
 	"github.com/jabiOP/clindar/internal/quickadd"
 	"github.com/jabiOP/clindar/internal/service"
 	"github.com/jabiOP/clindar/internal/store"
@@ -71,16 +73,20 @@ type Model struct {
 	today, selected, gridStart time.Time // local midnights
 	cursor                     int       // list view: index into listEntries
 
+	loads                *atomic.Int64 // numbers the loads as they start
+	lastLoad             int64         // the number of the one shown
 	loadedFrom, loadedTo time.Time
 	events               []model.Event
 	calendars            map[string]model.Calendar
 	status               service.Status
 	started              time.Time
 	syncing              bool
+	syncAgain            bool   // something changed while a sync ran: run another after it
 	checkPending         bool   // after a sync: retry soon if changes are still pending
 	retrying             bool   // a pushRetryMsg is on its way
 	message              string // last error or info, shown in the status bar
 
+	saving    bool // a form or quick add is being saved: it stays open until that worked
 	form      form
 	gotoInput textinput.Model
 	detail    model.Event // the event shown in modeDetail
@@ -94,6 +100,7 @@ type Model struct {
 	dayCursor int  // event mode: index into dayEvents()
 
 	quick    textinput.Model   // quick add's line (Task 14.16)
+	quickErr string            // why saving the line failed
 	quickDef quickadd.Defaults // quick add: the day(s) used when the line names none
 	calMenu  picker            // the calendar menu (Task 14.13)
 	calList  []model.Calendar  // calendars in the store's order (primary first)
@@ -119,6 +126,7 @@ type Model struct {
 // --- messages ---
 
 type loadedMsg struct {
+	seq       int64 // loads can finish out of order: an older one must not replace a newer one
 	from, to  time.Time
 	events    []model.Event
 	calendars []model.Calendar
@@ -183,8 +191,20 @@ type copiedMsg struct{}
 const copyFrameTime = 150 * time.Millisecond
 
 type actionDoneMsg struct {
-	info string
-	err  error
+	info   string
+	err    error
+	saving bool // it saves the open form or quick add line
+}
+
+// save runs an action that saves the open form or quick add line, which stays
+// open, ignoring keys, until the action worked.
+func (m *Model) save(action tea.Cmd) tea.Cmd {
+	m.saving = true
+	return func() tea.Msg {
+		msg := action().(actionDoneMsg)
+		msg.saving = true
+		return msg
+	}
 }
 
 func New(ctx context.Context, d Deps) Model {
@@ -197,6 +217,7 @@ func New(ctx context.Context, d Deps) Model {
 		deps: d, ctx: ctx, width: 80, height: 24,
 		today: today, selected: today, gridStart: weekStart(today, d.WeekStart),
 		started: now, calendars: map[string]model.Calendar{}, gotoInput: gi,
+		loads: new(atomic.Int64), syncing: d.Sync != nil, // Init syncs
 	}
 }
 
@@ -227,8 +248,9 @@ func (m Model) window() (time.Time, time.Time) {
 func (m Model) load() tea.Cmd {
 	from, to := m.window()
 	svc, ctx, started := m.deps.Service, m.ctx, m.started
+	seq := m.loads.Add(1)
 	return func() tea.Msg {
-		msg := loadedMsg{from: from, to: to}
+		msg := loadedMsg{seq: seq, from: from, to: to}
 		if msg.events, msg.err = svc.Agenda(ctx, from, to, service.Filter{}); msg.err != nil {
 			return msg
 		}
@@ -238,9 +260,26 @@ func (m Model) load() tea.Cmd {
 		if msg.palette, msg.err = svc.EventColors(ctx); msg.err != nil {
 			return msg
 		}
+		// Other people write these: nothing in them may control the terminal.
+		for i, e := range msg.events {
+			msg.events[i] = output.CleanEvent(e)
+		}
+		for i := range msg.calendars {
+			msg.calendars[i].Name = output.OneLine(msg.calendars[i].Name)
+		}
 		msg.status, msg.err = svc.Status(ctx, started)
 		return msg
 	}
+}
+
+// startSync starts a sync, or, if one is running, has another follow it.
+func (m *Model) startSync() tea.Cmd {
+	if m.syncing {
+		m.syncAgain = true
+		return nil
+	}
+	m.syncing = m.deps.Sync != nil
+	return m.syncCmd()
 }
 
 func (m Model) syncCmd() tea.Cmd {
@@ -276,6 +315,11 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.message = "load failed: " + msg.err.Error()
 			return m, nil
 		}
+		if msg.seq < m.lastLoad {
+			return m, nil
+		}
+		m.lastLoad = msg.seq
+		entry, picked := m.cursorRefs()
 		m.loadedFrom, m.loadedTo, m.events, m.status = msg.from, msg.to, msg.events, msg.status
 		var retry tea.Cmd
 		if m.checkPending && m.status.Pending > 0 && !m.retrying { // e.g. the daemon held the sync lock
@@ -289,19 +333,20 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.calendars[c.ID] = c
 		}
 		if m.view == viewList {
-			if m.listAnchor != nil { // just prepended: land before the old first entry
-				if i := slices.Index(m.entryRefs(), *m.listAnchor); i > 0 {
-					m.cursor = i - 1
-				}
-				m.listAnchor = nil
+			if i := slices.Index(m.entryRefs(), entry); i >= 0 && m.listAnchor == nil {
+				m.cursor = i
 			}
+			m = m.landOnAnchor()
 			if m.listRows() < 2*(m.height-1) && m.listSpan < listMax { // a screenful, plus one ahead for J
 				m.listSpan += listStep
 				return m, tea.Batch(m.load(), retry)
 			}
 		}
 		m.cursor = min(m.cursor, max(len(m.entries())-1, 0))
-		return m, retry
+		if i := slices.IndexFunc(m.dayEvents(), func(e model.Event) bool { return refOf(e, m.selected) == picked }); i >= 0 {
+			m.dayCursor = i
+		}
+		return m, tea.Batch(retry, m.reloadIfNeeded()) // the view may have moved on while this loaded
 	case syncDoneMsg:
 		m.syncing = false
 		switch {
@@ -312,17 +357,29 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.message, m.syncError = "", ""
 		}
 		m.checkPending = msg.err == nil // offline: wait for the next tick instead
+		if m.syncAgain {
+			m.syncAgain = false
+			again := m.startSync()
+			return m, tea.Batch(m.load(), again)
+		}
 		return m, m.load()
 	case pushRetryMsg:
 		m.retrying = false
-		return m, m.syncCmd()
+		cmd := m.startSync()
+		return m, cmd
 	case tickMsg:
 		m.today = model.StartOfDay(m.deps.Now()) // the TUI may stay open past midnight
-		m.syncing = m.deps.Sync != nil
-		return m, tea.Batch(m.syncCmd(), m.tick())
+		if m.syncing {                           // a long one: no need for another after it
+			return m, m.tick()
+		}
+		cmd := m.startSync()
+		return m, tea.Batch(cmd, m.tick())
 	case logMsg:
 		if msg.err != nil {
 			m.message = msg.err.Error()
+			return m, nil
+		}
+		if m.mode != modeNormal { // something else was opened meanwhile
 			return m, nil
 		}
 		m.logEntries, m.mode = msg.entries, modeLog
@@ -351,13 +408,25 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.load()
 	case actionDoneMsg:
-		m.mode = modeNormal
-		if msg.err != nil {
+		if msg.saving {
+			m.saving = false
+		}
+		switch {
+		case msg.err != nil && msg.saving && m.mode == modeQuick:
+			m.quickErr = msg.err.Error()
+			return m, m.load()
+		case msg.err != nil && msg.saving: // what was typed isn't lost
+			m.form = m.form.showError(msg.err)
+			return m, m.load()
+		case msg.err != nil:
 			m.message = msg.err.Error()
 			return m, m.load()
+		case msg.saving:
+			m.mode = modeNormal
 		}
 		m.message = msg.info
-		return m, tea.Batch(m.load(), m.syncCmd())
+		cmd := m.startSync()
+		return m, tea.Batch(m.load(), cmd)
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	case tea.MouseMsg:
@@ -388,11 +457,40 @@ type entryRef struct {
 
 func (m Model) listDays() []model.Day { return model.GroupByDay(m.events, m.listFrom, m.listSpan) }
 
+func refOf(e model.Event, day time.Time) entryRef { return entryRef{e.CalendarID, e.ID, day} }
+
+// cursorRefs are the entries under the list's cursor and event mode's, so a
+// reload that adds or removes others leaves them where they are. The list's is
+// empty while its first days aren't loaded: what the cursor is on isn't known.
+func (m Model) cursorRefs() (list, day entryRef) {
+	if m.view == viewList && !m.listFrom.Before(m.loadedFrom) {
+		if refs := m.entryRefs(); m.cursor < len(refs) {
+			list = refs[m.cursor]
+		}
+	}
+	if events := m.dayEvents(); m.dayMode && m.dayCursor < len(events) {
+		day = refOf(events[m.dayCursor], m.selected)
+	}
+	return list, day
+}
+
+// landOnAnchor puts the cursor just before the entry that was first when the
+// list was prepended to.
+func (m Model) landOnAnchor() Model {
+	if m.listAnchor != nil {
+		if i := slices.Index(m.entryRefs(), *m.listAnchor); i > 0 {
+			m.cursor = i - 1
+		}
+		m.listAnchor = nil
+	}
+	return m
+}
+
 func (m Model) entryRefs() []entryRef {
 	var out []entryRef
 	for _, d := range m.listDays() {
 		for _, e := range d.Events {
-			out = append(out, entryRef{e.CalendarID, e.ID, d.Date})
+			out = append(out, refOf(e, d.Date))
 		}
 	}
 	return out
@@ -412,6 +510,7 @@ func (m Model) listRows() int {
 // openList shows the list starting at day.
 func (m Model) openList(day time.Time) Model {
 	m.view, m.listFrom, m.listSpan, m.cursor = viewList, day, listInitial, 0
+	m.listAnchor = nil
 	return m
 }
 

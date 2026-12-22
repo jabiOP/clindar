@@ -354,3 +354,14 @@ One line per deviation: what changed, and why.
 - Selecting text with the mouse on: the help said "Option-drag on macOS", which is iTerm2's key; macOS Terminal uses
   fn-drag (confirmed by the user). Help, config comment and docs now name both.
 
+- **Bug hunt (2026-12)**: the whole code was read, and each bug fixed has a test that failed before. Checked with the
+  fake Google, a real terminal (tmux) and a throwaway home folder on Linux; **not with a real Google account, nor on
+  macOS**. What changed from the design:
+  - "This and following" and "all" move the days a rule names along with the occurrence (`recur.Shift`). A rule that
+    can't follow (e.g. "the last Friday" moved to a Monday) is refused with a message.
+  - A series starts on the first day its rule names. How Google treats a start that's off its rule wasn't checked.
+  - A refused split drops its new half too (`Event.SplitFrom`), and the calendar is then listed again in full.
+  - The daemon reads the account and its login each round, and `daemon uninstall` stops it.
+  - A form or quick add stays open, with the error, until its save worked.
+  - Known and left: editing Notes in the form joins its lines into one; long details and help don't scroll; two
+    calendars with the same name: `-c` takes the first.

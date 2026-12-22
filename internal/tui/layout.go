@@ -147,7 +147,7 @@ func (m Model) popup() (modal, bool) {
 			md.text("Nothing logged.")
 		}
 		for _, e := range m.logEntries {
-			md.text(joinWrapped([]string{e.Time.In(m.loc()).Format("Mon 02 Jan 15:04"), e.Message}, "  ", max(m.width-8, 20)))
+			md.text(joinWrapped([]string{e.Time.In(m.loc()).Format("Mon 02 Jan 15:04"), output.OneLine(e.Message)}, "  ", max(m.width-8, 20)))
 		}
 		md.text("")
 		md.text(dimStyle.Render("any key closes · clindar log shows more"))
@@ -183,7 +183,7 @@ func (m Model) statusBar() (string, hitMap) {
 		parts = append(parts, errorStyle.Render(fmt.Sprintf("%d edit(s) discarded: L to see", m.status.Discarded)))
 	}
 	if m.message != "" {
-		parts = append(parts, m.message)
+		parts = append(parts, output.OneLine(m.message))
 	}
 	if !m.deps.Mouse {
 		parts = append(parts, "? help")

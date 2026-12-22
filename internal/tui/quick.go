@@ -19,7 +19,7 @@ func (m Model) openQuick(def quickadd.Defaults) (Model, tea.Cmd) {
 	m.quick = textinput.New()
 	m.quick.Prompt, m.quick.Placeholder = "", "Dentist fri 15:30 45m · Trip 20/11-23/11 · Standup weekdays 9:00"
 	m.quick.Cursor.SetMode(cursor.CursorStatic)
-	m.quickDef, m.mode = def, modeQuick
+	m.quickDef, m.quickErr, m.mode = def, "", modeQuick
 	return m, m.quick.Focus()
 }
 
@@ -28,6 +28,10 @@ func (m Model) parseQuick() (quickadd.Result, error) {
 }
 
 func (m Model) quickKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	if m.saving {
+		return m, nil
+	}
+	m.quickErr = ""
 	switch k.Type {
 	case tea.KeyEsc:
 		m.mode = modeNormal
@@ -47,10 +51,11 @@ func (m Model) quickKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		d := service.Draft{CalendarID: m.deps.DefaultCalendar, Title: r.Title, Start: r.Span.Start,
 			End: r.Span.End, AllDay: r.Span.AllDay, Recurrence: r.Recurrence}
-		return m, m.act("created "+r.Title, func(ctx context.Context, s *service.Service) error {
+		cmd := m.save(m.act("created "+r.Title, func(ctx context.Context, s *service.Service) error {
 			_, err := s.Create(ctx, d)
 			return err
-		})
+		}))
+		return m, cmd
 	}
 	var cmd tea.Cmd
 	m.quick, cmd = m.quick.Update(k)
@@ -65,6 +70,8 @@ func (m Model) quickPopup() modal {
 	md.text(m.quick.View())
 	r, err := m.parseQuick()
 	switch {
+	case m.quickErr != "":
+		md.text(errorStyle.Render("? " + m.quickErr))
 	case strings.TrimSpace(m.quick.Value()) == "":
 		md.text(dimStyle.Render("→ " + quickadd.Result{Span: timeparse.Span{Start: m.quickDef.From,
 			End: model.AddDays(m.quickDef.To, 1), AllDay: true}}.Preview() + " · type a title"))
@@ -94,7 +101,7 @@ func (m Model) formFromQuick(r quickadd.Result) form {
 		f = f.setText(fDate, date).setChoice(fAllDay, "yes")
 	} else {
 		f = f.setText(fDate, r.Span.Start.Format(layout)).setChoice(fAllDay, "no").
-			setText(fStart, r.Span.Start.Format("15:04")).setText(fEnd, r.Span.End.Format("15:04"))
+			setText(fStart, r.Span.Start.Format("15:04")).setText(fEnd, f.endText(r.Span.Start, r.Span.End))
 	}
 	if w := r.RepeatWord(); w != "" {
 		f = f.setChoice(fRepeat, w)
