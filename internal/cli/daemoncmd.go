@@ -14,8 +14,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/jabiOP/clindar/internal/auth"
 	"github.com/jabiOP/clindar/internal/daemon"
-	"github.com/jabiOP/clindar/internal/syncer"
 )
 
 func newDaemonCmd(app *App) *cobra.Command {
@@ -30,30 +30,33 @@ Usually started by your service manager: see 'clindar daemon install'.`,
 			if interval == 0 {
 				interval = app.Config.SyncInterval.Duration
 			}
+			if interval < 10*time.Second {
+				return usageError{errors.New("--interval must be at least 10s (Google rate limits)")}
+			}
 			log := slog.New(slog.NewTextHandler(app.Stderr, nil))
 			log.Info("clindar daemon started", "data", app.Paths.DataDir, "interval", interval)
-			var engine *syncer.Engine
-			daemon.Loop(cmd.Context(), interval, 5*time.Minute, func(ctx context.Context) error {
-				if engine == nil { // not logged in yet: wait and retry, rather than exit and be restarted at once
-					e, err := app.Engine(ctx)
-					if err != nil {
-						return fmt.Errorf("%w (data folder: %s)", err, app.Paths.DataDir)
-					}
-					engine = e
-					log.Info("syncing", "account", engine.AccountID)
-				}
-				ran, err := syncer.WithLock(ctx, app.Paths.LockFile(), engine.Sync)
-				if !ran && err == nil {
-					log.Debug("skipped: another sync is running")
-				}
-				return err
-			}, time.After, log)
+			daemon.Loop(cmd.Context(), interval, 5*time.Minute, daemonSync(app, log), time.After, log)
 			return nil
 		},
 	}
 	cmd.Flags().DurationVar(&interval, "interval", 0, "time between syncs (default: config sync_interval, 20s)")
 	cmd.AddCommand(newDaemonInstallCmd(app), newDaemonUninstallCmd(app), newDaemonRestartCmd(app))
 	return cmd
+}
+
+// daemonSync is one round of the daemon. The account and its login are read
+// each time: after a logout, or a new login, the old ones must not go on syncing.
+func daemonSync(app *App, log *slog.Logger) func(context.Context) error {
+	return func(ctx context.Context) error {
+		ran, err := app.SyncNow(ctx)
+		if errors.Is(err, ErrNotLoggedIn) || errors.Is(err, auth.ErrNoToken) { // wait and retry, rather than exit and be restarted at once
+			return fmt.Errorf("%w (data folder: %s)", err, app.Paths.DataDir)
+		}
+		if !ran && err == nil {
+			log.Debug("skipped: another sync is running")
+		}
+		return err
+	}
 }
 
 func newDaemonInstallCmd(app *App) *cobra.Command {
@@ -115,15 +118,22 @@ just installed. 'make install' runs it after building.`,
 func newDaemonUninstallCmd(app *App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "uninstall",
-		Short: "Remove the service file written by 'daemon install'",
+		Short: "Stop the daemon and remove the service file written by 'daemon install'",
 		Args:  exactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			unit, err := thisOSUnit(app)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(app.Stderr, "First stop it with:\n\n  %s\n\n", unit.Disable)
-			if err := os.Remove(unit.Path); err != nil && !os.IsNotExist(err) {
+			if _, err := os.Stat(unit.Path); errors.Is(err, fs.ErrNotExist) {
+				fmt.Fprintln(app.Stderr, "No daemon installed; nothing to remove.")
+				return nil
+			}
+			// Before removing the file: the command that stops it needs it.
+			if err := runService(unit.Disable, app.Stdout, app.Stderr); err != nil {
+				fmt.Fprintf(app.Stderr, "clindar: warning: couldn't stop the daemon (%s): %v\n", unit.Disable, err)
+			}
+			if err := os.Remove(unit.Path); err != nil {
 				return err
 			}
 			fmt.Fprintf(app.Stderr, "Removed %s\n", unit.Path)

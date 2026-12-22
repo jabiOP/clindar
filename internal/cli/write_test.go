@@ -211,3 +211,48 @@ func TestWriteWaitsForTheDaemonsSync(t *testing.T) {
 		t.Error("the add should reach Google once the lock is free")
 	}
 }
+
+// Typed times are local, also for an event made in another time zone.
+func TestEditReadsTimesInTheLocalZone(t *testing.T) {
+	h := newHarness(t)
+	madrid, _ := time.LoadLocation("Europe/Madrid")
+	h.google.Put(testutil.Timed("call", "Call", time.Date(2026, 11, 13, 16, 0, 0, 0, madrid), time.Hour)) // 10:00 in New York
+	h.mustRun("sync")
+
+	h.mustRun("edit", "call", "--end", "12:00")
+
+	if got := h.mustRun("show", "call", "--format", "{{.Start}} {{.End}}"); got != "2026-11-13T10:00:00-05:00 2026-11-13T12:00:00-05:00\n" {
+		t.Errorf("show = %s", got)
+	}
+}
+
+func TestEditBetweenAllDayAndTimed(t *testing.T) {
+	h := newHarness(t)
+	id := strings.TrimSpace(h.mustRun("add", "Fair", "--at", "fri"))
+	for _, tt := range []struct{ args, want string }{
+		{"--at|fri 15:00", "2026-11-13T15:00:00-05:00 2026-11-13T16:00:00-05:00 false\n"}, // the time isn't dropped
+		{"--all-day", "2026-11-13 2026-11-14 true\n"},
+		{"--dur|2d", "2026-11-13 2026-11-15 true\n"},
+	} {
+		h.mustRun(append([]string{"edit", id}, strings.Split(tt.args, "|")...)...)
+		if got := h.mustRun("show", id, "--format", "{{.Start}} {{.End}} {{.AllDay}}"); got != tt.want {
+			t.Errorf("after %s: %swant %s", tt.args, got, tt.want)
+		}
+	}
+}
+
+func TestNoOutputTheTerminalWouldObey(t *testing.T) {
+	h := newHarness(t)
+	ev := testutil.Timed("inv", "Hi\x1b]52;c;ZXZpbA==\x07\nthere", h.now.Add(time.Hour), time.Hour)
+	ev.Description, ev.Location = "\x1b[2Jnotes", "\x1b[31mroom"
+	h.google.Put(ev)
+	h.mustRun("sync")
+	for _, args := range [][]string{{"next"}, {"agenda"}, {"show", "inv"}, {"show", "inv", "--format", "{{.Title}}{{.Description}}"}} {
+		for _, tty := range []bool{false, true} {
+			h.app.IsTTY = tty
+			if out := h.mustRun(args...); strings.Contains(out, "\x1b]") || strings.Contains(out, "\x1b[2J") || strings.Contains(out, "\x1b[31m") {
+				t.Errorf("%v (terminal %v) = %q", args, tty, out)
+			}
+		}
+	}
+}

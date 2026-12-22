@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/jabiOP/clindar/internal/model"
+	"github.com/jabiOP/clindar/internal/output"
 	"github.com/jabiOP/clindar/internal/service"
 )
 
@@ -174,7 +175,7 @@ func newCalendarsCmd(app *App) *cobra.Command {
 				if c.Visible {
 					mark = "*"
 				}
-				fmt.Fprintf(app.Stdout, "%s %-24s %-8s %s\n", mark, c.Name, c.AccessRole, c.ID)
+				fmt.Fprintf(app.Stdout, "%s %-24s %-8s %s\n", mark, output.OneLine(c.Name), c.AccessRole, c.ID)
 			}
 			return nil
 		},

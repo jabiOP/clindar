@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/jabiOP/clindar/internal/auth"
 	"github.com/jabiOP/clindar/internal/browser"
 	"github.com/jabiOP/clindar/internal/gcal"
+	"github.com/jabiOP/clindar/internal/syncer"
 )
 
 func newAuthCmd(app *App) *cobra.Command {
@@ -89,7 +91,7 @@ func newAuthLoginCmd(app *App) *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(app.Stderr, "Logged in as %s. Syncing...\n", email)
-			if _, err := app.SyncNow(ctx); err != nil {
+			if _, err := app.syncWaiting(ctx, false); err != nil {
 				return err
 			}
 			fmt.Fprintln(app.Stderr, "Done. Try: clindar agenda")
@@ -137,8 +139,14 @@ func newAuthLogoutCmd(app *App) *cobra.Command {
 			if err := auth.DefaultTokenStore(app.Paths.TokenFile()).Delete(account); err != nil {
 				return err
 			}
-			if err := app.store.DeleteAccount(ctx, account); err != nil {
-				return err
+			// Under the lock: a sync still running would put back what is deleted.
+			ran, err := waiting(ctx, func() (bool, error) {
+				return syncer.WithLock(ctx, app.Paths.LockFile(), func(ctx context.Context) error {
+					return app.store.DeleteAccount(ctx, account)
+				})
+			})
+			if err != nil || !ran {
+				return errors.Join(err, ctx.Err())
 			}
 			fmt.Fprintf(app.Stderr, "Logged out %s.\n", account)
 			return nil

@@ -16,6 +16,7 @@ import (
 	"github.com/jabiOP/clindar/internal/clipboard"
 	"github.com/jabiOP/clindar/internal/config"
 	"github.com/jabiOP/clindar/internal/gcal"
+	"github.com/jabiOP/clindar/internal/output"
 	"github.com/jabiOP/clindar/internal/service"
 	"github.com/jabiOP/clindar/internal/syncer"
 	"github.com/jabiOP/clindar/internal/tui"
@@ -40,14 +41,13 @@ func Main() int {
 // Run executes one command line against app and returns the exit code.
 // Main and the tests both go through here.
 func Run(ctx context.Context, app *App, args []string) int {
+	app.Stderr = output.CleanWriter(app.Stderr) // messages quote event titles, which others can write
 	root := NewRootCmd(app)
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
 	if err != nil && err.Error() != "" {
 		fmt.Fprintln(app.Stderr, "clindar:", err)
-		if auth.LoginExpired(err) {
-			fmt.Fprintln(app.Stderr, "clindar:", auth.LoginExpiredHint)
-		}
+		app.hintLogin(err)
 	}
 	return exitCode(err)
 }

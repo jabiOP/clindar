@@ -28,7 +28,7 @@ and scripts. First time? See [setup-google-cloud.md](setup-google-cloud.md).
 | `clindar sync` | Sync with Google now (`--full` re-downloads everything) |
 | `clindar log` | Discarded edits and sync errors, newest first (`-n` entries, default 20) |
 | `clindar auth setup FILE` / `login` / `status` / `logout` | Google login (see the setup guide) |
-| `clindar daemon` / `daemon install` / `daemon uninstall` | Sync in the background |
+| `clindar daemon` / `daemon install` / `daemon uninstall` | Sync in the background (`uninstall` stops it first) |
 | `clindar completion bash\|zsh\|fish` | Shell completion script |
 
 `clindar COMMAND --help` lists every flag. The ones that need explaining:
@@ -67,7 +67,8 @@ be read as dates or repeats.
 
 Other flags: `-c CALENDAR` (default: config `default_calendar`, else your primary calendar), `--where`, `--desc`,
 `--invite EMAIL` (repeatable), `--repeat daily|weekdays|weekly|monthly|yearly|FREQ=…` (an RFC 5545 rule),
-`--until DATE`, `--count N`.
+`--until DATE`, `--count N` (these replace a raw rule's own limit). A series starts on the first day its rule names:
+`--at sat --repeat weekdays` starts on Monday.
 
 ### edit
 
@@ -83,7 +84,8 @@ clindar edit dj4ua654k5usovm0jind8gtuck_20261120T080000Z --title Retro --scope t
 clindar edit u2fmncdfi51263eeovhik143ck -c Work                   # to another calendar
 ```
 
-`--at` moves the start and keeps the length unless you also give `--end` or `--dur`.
+`--at` moves the start and keeps the length unless you also give `--end` or `--dur`. On an all-day event, an `--at` with
+a time gives it that time.
 
 ### rm, rsvp
 

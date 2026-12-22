@@ -208,17 +208,23 @@ func changesFrom(cmd *cobra.Command, f eventFlags, e model.Event, now time.Time,
 		allDay = f.allDay
 		ch.AllDay = &allDay
 	}
-	start := e.Start
+	start, _ := e.Span(now.Location()) // typed times are local, whatever zone the event is in
 	if set("at") {
 		t, dateOnly, err := dates.ParseTime(f.at, now)
 		if err != nil {
 			return ch, fmt.Errorf("--at: %w", err)
 		}
+		if !dateOnly && allDay && !set("all-day") { // "--at 'fri 15:00'" on an all-day event: it gets a time
+			allDay = false
+			ch.AllDay = &allDay
+		}
 		if dateOnly && !allDay { // "--at fri" on a timed event: same time, new day
-			clock := e.Start.In(t.Location())
+			clock := start
 			t = time.Date(t.Year(), t.Month(), t.Day(), clock.Hour(), clock.Minute(), 0, 0, t.Location())
 		}
 		start = t
+		ch.Start = &start
+	} else if allDay && !e.AllDay { // the days it's on now
 		ch.Start = &start
 	}
 	if set("end") && set("dur") {
@@ -230,7 +236,7 @@ func changesFrom(cmd *cobra.Command, f eventFlags, e model.Event, now time.Time,
 			return ch, fmt.Errorf("--end: %w", err)
 		}
 		if allDay {
-			end = model.StartOfDay(end).AddDate(0, 0, 1)
+			end = model.AddDays(end, 1)
 		}
 		ch.End = &end
 	}
@@ -239,7 +245,10 @@ func changesFrom(cmd *cobra.Command, f eventFlags, e model.Event, now time.Time,
 		if err != nil {
 			return ch, fmt.Errorf("--dur: %w", err)
 		}
-		end := start.Add(d)
+		end, err := timeparse.End(start, d, allDay)
+		if err != nil {
+			return ch, fmt.Errorf("--dur: %w", err)
+		}
 		ch.End = &end
 	}
 	return ch, nil

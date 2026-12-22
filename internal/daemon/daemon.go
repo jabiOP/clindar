@@ -22,7 +22,7 @@ func Loop(ctx context.Context, interval, maxBackoff time.Duration, sync func(con
 			if ctx.Err() != nil {
 				return
 			}
-			wait = min(wait*2, maxBackoff)
+			wait = max(min(wait*2, maxBackoff), interval)
 			log.Warn("sync failed", "err", err, "retry_in", wait)
 		} else {
 			if wait != interval { // the first success after failures: say so, so the log shows it recovered

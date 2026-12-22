@@ -119,6 +119,7 @@ func (p *Printer) wrap(s string, w int) []string {
 func NewPrinter(w io.Writer, mode Mode, format string, loc *time.Location, cals []model.Calendar) (*Printer, error) {
 	p := &Printer{w: w, mode: mode, loc: loc, calendars: map[string]model.Calendar{}}
 	for _, c := range cals {
+		c.Name = Clean(c.Name)
 		p.calendars[c.ID] = c
 	}
 	if mode == Template {
@@ -167,6 +168,11 @@ func (p *Printer) toJSON(e model.Event) EventJSON {
 // Events prints an agenda. Pretty mode groups by day across [from, from+days);
 // the other modes print one line per event.
 func (p *Printer) Events(events []model.Event, from time.Time, days int) error {
+	cleaned := make([]model.Event, len(events))
+	for i, e := range events {
+		cleaned[i] = CleanEvent(e)
+	}
+	events = cleaned
 	if p.mode == Pretty {
 		return p.prettyAgenda(events, from.In(p.loc), days)
 	}
@@ -180,6 +186,7 @@ func (p *Printer) Events(events []model.Event, from time.Time, days int) error {
 
 // Event prints one event in detail (pretty) or as one line.
 func (p *Printer) Event(e model.Event) error {
+	e = CleanEvent(e)
 	if p.mode == Pretty {
 		return p.prettyDetail(e)
 	}
@@ -188,9 +195,10 @@ func (p *Printer) Event(e model.Event) error {
 
 // Next prints the next event with minutes until it starts (negative = started).
 func (p *Printer) Next(e model.Event, now time.Time) error {
+	e = CleanEvent(e)
 	mins := int(e.Start.Sub(now).Round(time.Minute).Minutes())
 	if p.mode == Pretty {
-		_, err := fmt.Fprintf(p.w, "%s  %s  %s\n", relative(mins), p.timeRange(e), e.Title)
+		_, err := fmt.Fprintf(p.w, "%s  %s  %s\n", relative(mins), p.timeRange(e), clean(e.Title))
 		return err
 	}
 	j := p.toJSON(e)
@@ -235,6 +243,9 @@ func (p *Printer) line(j EventJSON) error {
 	}
 }
 
+// OneLine keeps text on one line, with no stray tabs and nothing a terminal would obey.
+func OneLine(s string) string { return clean(Clean(s)) }
+
 // clean keeps one event on one line with no stray tabs.
 func clean(s string) string {
 	return strings.Join(strings.Fields(s), " ")
@@ -265,7 +276,7 @@ func (p *Printer) prettyAgenda(events []model.Event, from time.Time, days int) e
 		for _, e := range day.Events {
 			cal := p.calendars[e.CalendarID]
 			fmt.Fprintf(p.w, "  %s  %s  %s\n", p.timeRange(e), clean(e.Title),
-				dimStyle.Render(lipgloss.NewStyle().Foreground(lipgloss.Color(cal.Color)).Render("●")+" "+cal.Name))
+				dimStyle.Render(lipgloss.NewStyle().Foreground(lipgloss.Color(cal.Color)).Render("●")+" "+clean(cal.Name)))
 		}
 	}
 	if empty {
@@ -321,7 +332,7 @@ func (p *Printer) when(e model.Event) string {
 	const day = "Mon 02 Jan 2006"
 	start, end := e.Span(p.loc)
 	if e.AllDay {
-		last := end.AddDate(0, 0, -1)
+		last := model.AddDays(end, -1)
 		if !last.After(start) {
 			return start.Format(day) + "  all day"
 		}

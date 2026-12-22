@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/spf13/cobra"
+
+	"github.com/jabiOP/clindar/internal/output"
 )
 
 func newSyncCmd(app *App) *cobra.Command {
@@ -14,14 +16,9 @@ func newSyncCmd(app *App) *cobra.Command {
 		Args:  exactArgs(0),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ctx := cmd.Context()
-			account, err := app.Account(ctx)
-			if err != nil {
-				return err
-			}
 			if full {
-				if err := app.store.ResetSyncTokens(ctx, account); err != nil {
-					return err
-				}
+				_, err := app.syncWaiting(ctx, true)
+				return err
 			}
 			ran, err := app.SyncNow(ctx)
 			if err != nil {
@@ -53,7 +50,7 @@ func newLogCmd(app *App) *cobra.Command {
 				return err
 			}
 			for _, e := range entries {
-				fmt.Fprintf(app.Stdout, "%s  %-14s  %s\n", e.Time.In(app.Now().Location()).Format("2006-01-02 15:04"), e.Kind, e.Message)
+				fmt.Fprintf(app.Stdout, "%s  %-14s  %s\n", e.Time.In(app.Now().Location()).Format("2006-01-02 15:04"), e.Kind, output.OneLine(e.Message))
 			}
 			return nil
 		},
