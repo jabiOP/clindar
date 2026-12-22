@@ -5,6 +5,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
+	"github.com/jabiOP/clindar/internal/model"
 	"github.com/jabiOP/clindar/internal/service"
 	"github.com/jabiOP/clindar/internal/testutil"
 )
@@ -72,5 +73,23 @@ func TestPaletteIsFetchedOnce(t *testing.T) {
 
 	if w.google.ColorCalls != 1 {
 		t.Errorf("EventColors called %d times, want 1 (cached in the store)", w.google.ColorCalls)
+	}
+}
+
+// A calendar Google lists but won't open must not stop the ones after it.
+func TestACalendarThatCantBeReadIsSkipped(t *testing.T) {
+	w := newWorld(t)
+	for _, id := range []string{"broken", "work"} {
+		w.google.AddCalendar(model.Calendar{AccountID: testutil.Account, ID: id, Name: id, Selected: true, AccessRole: "owner"})
+	}
+	ev := testutil.Timed("e1", "Review", w.at(16, 9), time.Hour)
+	ev.CalendarID = "work"
+	w.google.Put(ev)
+	w.google.FailCalendar = "broken"
+
+	w.sync()
+
+	if got := w.localTitle("e1"); got != "Review" {
+		t.Errorf("local title = %q, want Review", got)
 	}
 }

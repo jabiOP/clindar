@@ -38,7 +38,7 @@ func mapErr(err error) error {
 		return fmt.Errorf("%w: %v", ErrConflict, err)
 	case code == http.StatusUnauthorized:
 		return fmt.Errorf("%w: %v", ErrUnauthorized, err)
-	case code == http.StatusTooManyRequests || isRateLimit(gerr):
+	case code == http.StatusTooManyRequests || code == http.StatusRequestTimeout || isRateLimit(gerr) || isSetup(gerr):
 		return err
 	case code >= 400 && code < 500:
 		return fmt.Errorf("%w: %v", ErrPermanent, err)
@@ -52,6 +52,18 @@ func isRateLimit(gerr *googleapi.Error) bool {
 	for _, item := range gerr.Errors {
 		reason := strings.ToLower(item.Reason)
 		if strings.Contains(reason, "limitexceeded") || strings.Contains(reason, "quotaexceeded") {
+			return true
+		}
+	}
+	return false
+}
+
+// isSetup reports a 403 that is about the login or the Google Cloud project,
+// not about the change sent: the Calendar API is off, or the permission box
+// was left unticked. Fixing that lets the change through, so it must wait.
+func isSetup(gerr *googleapi.Error) bool {
+	for _, item := range gerr.Errors {
+		if item.Reason == "accessNotConfigured" || item.Reason == "insufficientPermissions" {
 			return true
 		}
 	}

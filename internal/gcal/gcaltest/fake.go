@@ -33,6 +33,10 @@ type Fake struct {
 	FailGet error
 	// ExpireTokens makes the next list call with a token fail with ErrSyncTokenExpired.
 	ExpireTokens bool
+	// FailCalendar, if set, is a calendar whose events Google won't list.
+	FailCalendar string
+	// LoseAnswer makes the next insert or patch land, but its answer get lost.
+	LoseAnswer bool
 	// BeforeWrite, if set, runs at the start of every insert/patch/delete
 	// (lets tests change local state while a push is "in flight").
 	BeforeWrite func()
@@ -87,7 +91,7 @@ func (f *Fake) put(e model.Event) model.Event {
 	f.etag++
 	f.clock++
 	e.ETag = fmt.Sprintf(`"%d"`, f.etag)
-	e.LabelChanged = false // a local marker; Google doesn't store it
+	e.LabelChanged, e.SplitFrom = false, "" // local markers; Google doesn't store them
 	if e.Status == "" {
 		e.Status = model.StatusConfirmed
 	}
@@ -116,6 +120,9 @@ func (f *Fake) ListEvents(ctx context.Context, calendarID, token string) ([]mode
 	defer f.mu.Unlock()
 	if f.Fail != nil {
 		return nil, "", f.Fail
+	}
+	if calendarID == f.FailCalendar {
+		return nil, "", gcal.ErrNotFound
 	}
 	since := 0
 	if token != "" {
@@ -160,7 +167,7 @@ func (f *Fake) InsertEvent(ctx context.Context, calendarID string, e model.Event
 		return model.Event{}, gcal.ErrAlreadyExists
 	}
 	e.CalendarID = calendarID
-	return f.put(e), nil
+	return f.answer(f.put(e))
 }
 
 func (f *Fake) PatchEvent(ctx context.Context, calendarID string, e model.Event, ifMatch, sendUpdates string) (model.Event, error) {
@@ -183,7 +190,15 @@ func (f *Fake) PatchEvent(ctx context.Context, calendarID string, e model.Event,
 	if e.Recurrence != nil {
 		cur.Recurrence = e.Recurrence
 	}
-	return f.put(cur), nil
+	return f.answer(f.put(cur))
+}
+
+func (f *Fake) answer(e model.Event) (model.Event, error) {
+	if f.LoseAnswer {
+		f.LoseAnswer = false
+		return model.Event{}, context.DeadlineExceeded
+	}
+	return e, nil
 }
 
 // RespondEvent changes only the attendee list.

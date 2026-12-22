@@ -1,8 +1,10 @@
 package syncer_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 	_ "time/tzdata"
@@ -231,5 +233,88 @@ func TestEditAfterRSVPStillConflicts(t *testing.T) {
 	logs, _ := w.store.Logs(w.ctx, testutil.Account, 10)
 	if len(logs) != 1 || logs[0].Kind != store.LogDiscardedEdit {
 		t.Errorf("logs = %+v, want one discarded_edit", logs)
+	}
+}
+
+// The answer to a push can get lost after Google took the change. Pushing it
+// again must neither report it as discarded nor lose what was typed since.
+func TestLostAnswers(t *testing.T) {
+	w := newWorld(t)
+	w.sync()
+	ev, _ := w.svc.Create(w.ctx, service.Draft{Title: "v1", Start: w.at(16, 14), End: w.at(16, 15)})
+	w.google.LoseAnswer = true
+	if err := w.engine.Sync(w.ctx); err == nil {
+		t.Fatal("the answer wasn't lost")
+	}
+	w.svc.Update(w.ctx, ev.ID, service.Changes{Title: ptr("v2")}, service.ScopeNone)
+
+	w.sync()
+
+	if got, _ := w.google.Event(testutil.Calendar, ev.ID); got.Title != "v2" || w.localTitle(ev.ID) != "v2" {
+		t.Errorf("after an insert: Google has %q, clindar %q; want v2", got.Title, w.localTitle(ev.ID))
+	}
+
+	w.svc.Update(w.ctx, ev.ID, service.Changes{Title: ptr("v3")}, service.ScopeNone)
+	w.google.LoseAnswer = true
+	if err := w.engine.Sync(w.ctx); err == nil {
+		t.Fatal("the answer wasn't lost")
+	}
+
+	w.sync()
+
+	logs, _ := w.svc.Logs(w.ctx, 10)
+	if got, _ := w.google.Event(testutil.Calendar, ev.ID); got.Title != "v3" || len(logs) != 0 || w.pendingCount() != 0 {
+		t.Errorf("after an edit: Google has %q, log %+v; want v3 and no log", got.Title, logs)
+	}
+}
+
+// ctx runs out just as Google answers: the change must still be recorded as sent.
+func TestAnswerAtTheDeadlineIsRecorded(t *testing.T) {
+	w := newWorld(t)
+	w.sync()
+	w.svc.Create(w.ctx, service.Draft{Title: "x", Start: w.at(16, 14), End: w.at(16, 15)})
+	ctx, cancel := context.WithCancel(w.ctx)
+	w.google.BeforeWrite = cancel
+
+	w.engine.Push(ctx)
+
+	if n := w.pendingCount(); n != 0 {
+		t.Errorf("%d ops still pending", n)
+	}
+}
+
+// Someone changes a series on Google while clindar splits it: the split is
+// discarded whole. The new half alone would show every later event twice.
+func TestDiscardedSplitTakesTheNewSeriesWithIt(t *testing.T) {
+	w := newWorld(t)
+	m := testutil.Timed("std", "Standup", w.at(2, 9), time.Hour)
+	m.Recurrence = []string{"RRULE:FREQ=WEEKLY;BYDAY=MO"}
+	w.google.Put(m)
+	w.sync()
+	at := func(day int) string { return model.InstanceID("std", w.at(day, 9), false) }
+	if err := w.svc.Delete(w.ctx, at(23), service.ScopeThis); err != nil {
+		t.Fatal(err)
+	}
+	w.sync()
+	if _, err := w.svc.Update(w.ctx, at(16), service.Changes{Title: ptr("Mine")}, service.ScopeFollowing); err != nil {
+		t.Fatal(err)
+	}
+	theirs, _ := w.google.Event(testutil.Calendar, "std")
+	theirs.Title = "Theirs"
+	w.google.Put(theirs)
+
+	w.sync()
+
+	events, err := w.svc.Agenda(w.ctx, w.at(1, 0), w.at(30, 0), service.Filter{})
+	var got []string
+	for _, e := range events {
+		got = append(got, e.Start.In(w.ny).Format("02 ")+e.Title)
+	}
+	// The 23rd stays deleted: splitting had removed that change here, not on Google.
+	if want := []string{"02 Theirs", "09 Theirs", "16 Theirs"}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("agenda = %v, %v; want %v", got, err, want)
+	}
+	if n := w.pendingCount(); n != 0 {
+		t.Errorf("%d ops still pending", n)
 	}
 }

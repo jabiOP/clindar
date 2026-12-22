@@ -25,7 +25,11 @@ func (e *Engine) Pull(ctx context.Context) error {
 		return err
 	}
 	for _, c := range cals {
-		if err := e.pullEvents(ctx, c.ID); err != nil {
+		err := e.pullEvents(ctx, c.ID)
+		if errors.Is(err, gcal.ErrNotFound) || errors.Is(err, gcal.ErrPermanent) {
+			continue // Google lists it but won't open it: that mustn't stop the calendars after it
+		}
+		if err != nil {
 			return fmt.Errorf("calendar %q: %w", c.Name, err)
 		}
 	}
@@ -130,6 +134,11 @@ func (e *Engine) apply(ctx context.Context, tx *store.Store, ev model.Event) err
 	if err != nil || pending {
 		return err
 	}
+	return put(ctx, tx, ev)
+}
+
+// put stores Google's copy of an event as the local one.
+func put(ctx context.Context, tx *store.Store, ev model.Event) error {
 	switch {
 	case !ev.Cancelled():
 		return tx.PutEvent(ctx, ev)

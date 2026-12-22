@@ -66,7 +66,7 @@ func (c *Client) ListCalendars(ctx context.Context, token string) (cals []model.
 			return nil, nil, "", mapErr(err)
 		}
 		for _, item := range res.Items {
-			if item.Deleted {
+			if item.Deleted || item.Hidden { // a full listing leaves hidden ones out; a later one names them
 				deleted = append(deleted, item.Id)
 				continue
 			}

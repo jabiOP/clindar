@@ -91,6 +91,9 @@ func (s *Store) Enqueue(ctx context.Context, op Op) error {
 		if existing.Kind == OpRSVP {
 			kind, ifMatch = op.Kind, op.IfMatch
 		}
+		if existing.SendUpdates == "all" { // the first change still has guests to tell
+			op.SendUpdates = "all"
+		}
 		if op.Kind == OpDelete {
 			return tx.rewriteOp(ctx, existing.Seq, OpDelete, model.Event{}, ifMatch, op.SendUpdates)
 		}

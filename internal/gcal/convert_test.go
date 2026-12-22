@@ -68,6 +68,9 @@ func TestToAPIForcesClearableFields(t *testing.T) {
 	if !strings.Contains(string(body), `"description":""`) {
 		t.Errorf("empty description must be sent so it can be cleared; body = %s", body)
 	}
+	if !strings.Contains(string(body), `"attendees":[]`) {
+		t.Errorf("no guests must be sent too, or the last one can't be removed; body = %s", body)
+	}
 	if ev.Start.TimeZone != "America/New_York" || ev.Start.DateTime != "2026-11-16T14:00:00Z" {
 		t.Errorf("start = %+v", ev.Start)
 	}

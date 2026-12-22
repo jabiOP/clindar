@@ -95,8 +95,8 @@ func ToAPI(e model.Event) *calendar.Event {
 		Id: e.ID, Summary: e.Title, Description: e.Description, Location: e.Location,
 		Recurrence: e.Recurrence,
 		// The Go client omits zero values; without this, clearing a
-		// description would silently do nothing.
-		ForceSendFields: []string{"Summary", "Description", "Location"},
+		// description, or removing the last guest, would silently do nothing.
+		ForceSendFields: []string{"Summary", "Description", "Location", "Attendees"},
 	}
 	// PATCH merges nested objects field by field: sending start {dateTime}
 	// onto a stored start {date} keeps the date, and the event silently stays

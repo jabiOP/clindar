@@ -217,3 +217,37 @@ func TestPatchSendsLabelsTheLabelWay(t *testing.T) {
 		t.Errorf("label removed: query %q body %s", query, body)
 	}
 }
+
+// An error about the login, the project or the moment is not the edit's fault:
+// called permanent, it would throw the edit away.
+func TestErrorsThatKeepTheEdit(t *testing.T) {
+	for name, tt := range map[string]struct {
+		code      int
+		reason    string
+		permanent bool
+	}{
+		"API turned off":           {403, "accessNotConfigured", false},
+		"permission left out":      {403, "insufficientPermissions", false},
+		"timeout":                  {408, "", false},
+		"not allowed to change it": {403, "forbidden", true},
+	} {
+		c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tt.code)
+			fmt.Fprintf(w, `{"error":{"code":%d,"message":"no","errors":[{"reason":%q}]}}`, tt.code, tt.reason)
+		})
+		_, err := c.PatchEvent(context.Background(), "cal", model.Event{ID: "e"}, "", "none")
+		if err == nil || errors.Is(err, gcal.ErrPermanent) != tt.permanent {
+			t.Errorf("%s: err = %v, permanent = %v, want %v", name, err, !tt.permanent, tt.permanent)
+		}
+	}
+}
+
+func TestHiddenCalendarIsGone(t *testing.T) {
+	c := newClient(t, func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"items":[{"id":"a","summary":"A"},{"id":"b","summary":"B","hidden":true}],"nextSyncToken":"n"}`)
+	})
+	cals, deleted, _, err := c.ListCalendars(context.Background(), "old")
+	if err != nil || len(cals) != 1 || len(deleted) != 1 || deleted[0] != "b" {
+		t.Errorf("ListCalendars = %+v, %v, %v; want b deleted", cals, deleted, err)
+	}
+}
